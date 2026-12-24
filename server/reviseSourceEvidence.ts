@@ -1,4 +1,5 @@
 import type { Prisma, SupportLevel } from "@prisma/client";
+import { saveClaimRevision } from "./claimRevision.js";
 import { appendOutboxEvent } from "./realtime.js";
 
 type Evidence = Prisma.EvidenceGetPayload<{}>;
@@ -14,6 +15,7 @@ export async function reviseSourceEvidence(
     detail: string;
     support: SupportLevel;
     sourceVersion: number;
+    approvingClaimId?: string;
   },
 ) {
   const rows = input.rows.filter((row) => row.status !== "deleted");
@@ -69,22 +71,13 @@ export async function reviseSourceEvidence(
         where: {
           sessionId: input.sessionId,
           status: "approved",
+          ...(input.approvingClaimId && { id: { not: input.approvingClaimId } }),
           evidenceIds: { hasSome: rows.map((row) => row.id) },
         },
       })
     : [];
   for (const claim of claims) {
-    await tx.claimRevision.create({
-      data: {
-        claimId: claim.id,
-        revision: claim.revision,
-        text: claim.text,
-        evidenceIds: claim.evidenceIds,
-        status: claim.status,
-        actorId: input.actorId,
-        reason: "source_corrected",
-      },
-    });
+    await saveClaimRevision(tx, claim, input.actorId, "source_corrected");
     await tx.claim.update({
       where: { id: claim.id },
       data: {

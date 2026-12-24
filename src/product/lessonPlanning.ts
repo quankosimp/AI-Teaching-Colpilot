@@ -17,6 +17,8 @@ export type LessonMaterial = {
   level: string;
   kind: "PDF" | "Anh" | "BaiTap" | "GhiChu";
   currentVersion: number;
+  description?: string;
+  source?: string;
 };
 export type LessonActivity = Omit<LessonContent, "materialStartPage"> & {
   id: string;
@@ -38,12 +40,16 @@ export type LessonSession = {
   version: number;
   groupId?: string | null;
   groupName?: string | null;
+  primaryStudentId?: string | null;
+  summary?: string | null;
+  completedActivityIds?: string[];
   Activity_sessionId_items: LessonActivity[];
-  RoomMember_sessionId_items: { studentId: string; consent?: boolean }[];
+  RoomMember_sessionId_items: { studentId: string; consent?: boolean; aiConsent?: "granted" | "revoked" | "unset" }[];
 };
 export type LessonClaim = {
   id: string;
   studentId: string;
+  sessionId?: string;
   text: string;
   revision: number;
   evidenceIds: string[];

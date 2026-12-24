@@ -2,7 +2,7 @@ import { Router, type Response } from "express";
 import { z } from "zod";
 import { ClassSchedule, nextOccurrences, pickOpenTarget, vnNowTime, vnToday } from "../../contracts/classes.js";
 import { lessonMaterialActivity } from "../lessonMaterials.js";
-import { aiAllowed, aiConsentState } from "../aiConsent.js";
+import { AI_CONSENT_POLICY, aiAllowed, aiConsentState } from "../aiConsent.js";
 import { getAIAdapter, isAIEnabled } from "../ai/index.js";
 import { asyncRoute, audit, db, fail, requireTeacher, type AppConfig, type TeacherActor } from "../context.js";
 import { ownedGroup } from "./classes.js";
@@ -292,12 +292,24 @@ export function classRoomsRouter(config: AppConfig) {
       const student = await db.student.findFirst({ where: { id: req.params.id, teacherId: actor.id } });
       if (!student) return fail(res, 404, "NOT_FOUND", "Không tìm thấy học sinh");
       const now = new Date();
-      const updated = await db.student.update({
-        where: { id: student.id },
-        data: parsed.data.granted ? { aiConsentAt: now, aiConsentRevokedAt: null } : { aiConsentRevokedAt: now },
-        select: { aiConsentAt: true, aiConsentRevokedAt: true },
+      const updated = await db.$transaction(async (tx) => {
+        const changed = await tx.student.update({
+          where: { id: student.id },
+          data: parsed.data.granted ? { aiConsentAt: now, aiConsentRevokedAt: null } : { aiConsentRevokedAt: now },
+          select: { aiConsentAt: true, aiConsentRevokedAt: true },
+        });
+        await tx.auditLog.create({ data: {
+          workspaceId: actor.workspaceId,
+          actorId: actor.id,
+          actorRole: "teacher",
+          action: parsed.data.granted ? "student.ai_consent_recorded" : "student.ai_consent_revoked",
+          targetType: "student",
+          targetId: student.id,
+          requestId: res.locals.requestId,
+          metadata: { policy: AI_CONSENT_POLICY, recordedAt: now.toISOString() },
+        } });
+        return changed;
       });
-      await audit(actor, parsed.data.granted ? "student.ai_consent_recorded" : "student.ai_consent_revoked", "student", student.id, res.locals.requestId);
       return res.json({ state: aiConsentState(updated), at: parsed.data.granted ? updated.aiConsentAt : updated.aiConsentRevokedAt });
     }),
   );
@@ -422,7 +434,7 @@ export function classRoomsRouter(config: AppConfig) {
               late && m.joinedAt && session.startedAt
                 ? Math.round((m.joinedAt.getTime() - session.startedAt.getTime()) / 60_000)
                 : 0,
-            consent: aiAllowed(m.consent, m.studentIdRef),
+            consent: aiAllowed(m.studentIdRef),
             aiConsent: aiConsentState(m.studentIdRef),
             evidence: evidence.filter((e) => e.studentId === m.studentId).map(({ studentId: _s, ...e }) => e),
             claims: claims.filter((c) => c.studentId === m.studentId).map(({ studentId: _s, ...c }) => c),

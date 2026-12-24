@@ -183,10 +183,7 @@ test(
       const targetMember = await db.roomMember.findUniqueOrThrow({
         where: { sessionId_studentId: { sessionId, studentId: student.id } },
       });
-      await db.roomMember.update({
-        where: { id: targetMember.id },
-        data: { consent: false },
-      });
+      await db.student.update({ where: { id: student.id }, data: { aiConsentRevokedAt: new Date() } });
 
       // Consent enforcement check (403 when consent=false)
       const noConsentResp = await call(
@@ -205,10 +202,7 @@ test(
       assert.match(noConsentBody.error.message, /consent/i);
 
       // Grant consent
-      await db.roomMember.update({
-        where: { id: targetMember.id },
-        data: { consent: true },
-      });
+      await db.student.update({ where: { id: student.id }, data: { aiConsentAt: new Date(), aiConsentRevokedAt: null } });
 
       // --- SG4-02: Capturing Adapter Verification of Context Minimization ---
       const capturingAdapter = new FakeAIAdapter();
@@ -637,10 +631,7 @@ test(
       // 4) Controlled deferred race: consent revoked while model waits -> 403 PERMISSION_DENIED
       class DeferredConsentRevokeAdapter extends FakeAIAdapter {
         async generateClaimDrafts(input: any) {
-          await db.roomMember.update({
-            where: { id: targetMember.id },
-            data: { consent: false },
-          });
+          await db.student.update({ where: { id: student.id }, data: { aiConsentRevokedAt: new Date() } });
           return super.generateClaimDrafts(input);
         }
       }
@@ -655,10 +646,7 @@ test(
       assert.equal(raceConsentResp.status, 403, "Must return 403 when consent revoked during AI call");
 
       // Restore consent and evidence version
-      await db.roomMember.update({
-        where: { id: targetMember.id },
-        data: { consent: true },
-      });
+      await db.student.update({ where: { id: student.id }, data: { aiConsentAt: new Date(), aiConsentRevokedAt: null } });
       const refreshedObs = await db.evidence.findUniqueOrThrow({ where: { id: noteObs.id } });
 
       // Clean successful post-session claim drafting
@@ -806,7 +794,7 @@ test(
       assert.equal(historyChanged.status, 409, "Teaching advice must also revalidate historical assessment context");
       class TeachingHistoryConsentAdapter extends FakeAIAdapter {
         async generateTeachingSuggestion(input: any) {
-          await db.roomMember.update({ where: { id: targetMember.id }, data: { consent: false } });
+          await db.student.update({ where: { id: student.id }, data: { aiConsentRevokedAt: new Date() } });
           return super.generateTeachingSuggestion(input);
         }
       }

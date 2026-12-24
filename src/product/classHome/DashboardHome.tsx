@@ -12,6 +12,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import { api } from "../onlineApi";
+import { AssignmentWorkQueue } from "./AssignmentWorkQueue";
 import { CIco, dayLabel, errText } from "./ui";
 import type { ClassSummary } from "./types";
 import "../classes.css";
@@ -26,7 +27,7 @@ type DashboardProps = {
   onGoToMaterials: () => void;
   onOpenClass: (id: string) => void;
   onEnterRoom: (sessionId: string, groupId: string) => void;
-  onOpenStudent?: (studentId: string) => void;
+  onOpenStudent: (studentId: string) => void;
   onOpenAfter?: (sessionId: string, groupId: string) => void;
   onReload?: () => Promise<void> | void;
 };
@@ -80,7 +81,7 @@ export function DashboardHome({
         <div className="cls-min">
           <h1>Tổng quan dạy học</h1>
           <p className="cls-muted cls-one">
-            Theo dõi lớp đang dạy, buổi chờ duyệt nhận định, lịch sắp tới và lỗ hổng kiến thức cần củng cố (SRS M01–M06).
+            Theo dõi bài nộp, lớp đang dạy và lịch sắp tới.
           </p>
         </div>
       </div>
@@ -140,6 +141,8 @@ export function DashboardHome({
           <ChevronRight size={15} className="dash-stat__arr" />
         </button>
       </div>
+
+      <AssignmentWorkQueue onOpenStudent={onOpenStudent} />
 
       <div className="dash-cols">
         {/* Cột trái */}

@@ -95,6 +95,48 @@ export const AIPlanSuggestionResponse = z.strictObject({
 });
 export type AIPlanSuggestionResponse = z.infer<typeof AIPlanSuggestionResponse>;
 
+/** Input for material-based lesson content generation (exam / exercise / lesson_plan). */
+export const AILessonContentKind = z.enum(["exam", "exercise", "lesson_plan"]);
+export type AILessonContentKind = z.infer<typeof AILessonContentKind>;
+
+export const AILessonContentInput = z.strictObject({
+  materialId: z.uuid(),
+  kind: AILessonContentKind,
+  prompt: z.string().max(2000).optional(),
+});
+export type AILessonContentInput = z.infer<typeof AILessonContentInput>;
+
+export const AILessonContentResponse = z.strictObject({
+  result: z.strictObject({
+    id: z.string(),
+    text: z.string(),
+    kind: AILessonContentKind,
+    provider: z.enum(["openai", "gemini", "mock"]),
+    model: z.string(),
+  }),
+});
+export type AILessonContentResponse = z.infer<typeof AILessonContentResponse>;
+
+/** Input for AI-generated recap of a finished teaching session (student learning path). */
+export const AISessionSummaryInput = z.strictObject({
+  studentId: Id,
+  prompt: z.string().max(2000).optional(),
+});
+export type AISessionSummaryInput = z.infer<typeof AISessionSummaryInput>;
+
+export const AISessionSummaryResponse = z.strictObject({
+  result: z.strictObject({
+    id: z.string(),
+    sessionId: Id,
+    studentId: Id,
+    summary: z.string(),
+    status: z.enum(["draft", "approved"]),
+    provider: z.enum(["openai", "gemini", "mock"]),
+    model: z.string(),
+  }),
+});
+export type AISessionSummaryResponse = z.infer<typeof AISessionSummaryResponse>;
+
 export const AICircuitStatusResponse = z.strictObject({
   enabled: z.boolean(),
   configured: z.boolean(),

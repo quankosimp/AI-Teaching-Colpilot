@@ -995,6 +995,7 @@ export function classesRouter(config: AppConfig) {
               where: { id: member.id },
               data: {
                 displayName: student.name,
+                // This is room participation, independent of Student AI consent.
                 consent: true,
                 consentAt: fresh.consentAt ?? now,
                 state: "joined",

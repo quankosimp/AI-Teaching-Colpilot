@@ -16,6 +16,8 @@ export class SessionConflict extends Error {
       | "VALIDATION_ERROR"
       | "PERMISSION_DENIED",
     message: string,
+    public details?: Record<string, unknown>,
+    public latestVersion?: number,
   ) {
     super(message);
   }

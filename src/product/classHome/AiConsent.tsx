@@ -8,7 +8,7 @@ export type AiConsentState = "granted" | "revoked" | "unset";
 const STATE_TEXT: Record<AiConsentState, { title: string; body: string }> = {
   granted: {
     title: "Đã ghi nhận đồng ý",
-    body: "AI được đọc những gì em làm trong giờ (không kèm tên) để soạn nháp ghi nhớ. Bạn vẫn duyệt từng dòng.",
+    body: "AI có thể dùng bài làm và nhận định đã duyệt để soạn nháp hoặc gợi ý cho buổi sau. Bạn vẫn duyệt nội dung trước khi lưu.",
   },
   revoked: {
     title: "Đã thu hồi",
@@ -16,7 +16,7 @@ const STATE_TEXT: Record<AiConsentState, { title: string; body: string }> = {
   },
   unset: {
     title: "Chưa ghi nhận",
-    body: "AI chỉ dùng ở buổi em tự bấm đồng ý khi vào lớp. Ghi nhận một lần ở đây thì dùng cho mọi buổi.",
+    body: "AI đang tắt cho em. Em vẫn có thể vào lớp, nộp bài và nhận nhận xét thủ công.",
   },
 };
 
@@ -48,7 +48,7 @@ export function AiConsentControl({ studentId, name, state, onChanged, compact = 
   };
 
   const confirmBox = <div className="cls-consent__ask" role="group" aria-label="Xác nhận đồng ý dùng AI">
-    <p><b>{name} hoặc phụ huynh đã đồng ý?</b> AI chỉ đọc bài làm, câu trả lời và trang nháp trong giờ, không kèm tên em. Mọi nhận định vẫn chờ bạn duyệt.</p>
+    <p><b>{name} hoặc phụ huynh đã đồng ý?</b> AI có thể dùng bài làm, câu trả lời và lịch sử đã duyệt để soạn gợi ý. Mọi nhận định vẫn chờ bạn duyệt.</p>
     <div className="cls-consent__acts">
       <button type="button" className="cls-btn cls-btn--pri cls-btn--sm" disabled={busy} onClick={() => void save(true)}>{busy ? "Đang lưu…" : "Đã đồng ý, ghi nhận"}</button>
       <button type="button" className="cls-btn cls-btn--txt cls-btn--sm" disabled={busy} onClick={() => setAsking(false)}>Huỷ</button>

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
   ArrowRight,
@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { Status } from "./ui";
 import { api, ApiError } from "./onlineApi";
+import { NextIndividualSession } from "./NextIndividualSession";
 import {
   lessonHeading,
   lessonToday,
@@ -41,6 +42,7 @@ function studentSessions(sessions: LessonSession[], studentId: string) {
 }
 
 const DONE_STATUSES = ["ended", "reviewed"];
+type Recap = { id: string; sessionId: string; studentId: string; summary: string; status: "draft" | "approved" };
 
 export function StudentJourney({
   student,
@@ -49,7 +51,7 @@ export function StudentJourney({
   studentHistory,
   onOpenSession,
   onOpenNext,
-  onSessionUpsert,
+  onIndividualSessionCreated,
 }: {
   student: JourneyStudent;
   sessions: LessonSession[];
@@ -57,7 +59,7 @@ export function StudentJourney({
   studentHistory: LessonClaim[];
   onOpenSession: (id: string) => void;
   onOpenNext: () => void;
-  onSessionUpsert: (session: LessonSession) => void;
+  onIndividualSessionCreated: (session: LessonSession) => void;
 }) {
   const mine = useMemo(
     () => studentSessions(sessions, student.id),
@@ -79,56 +81,57 @@ export function StudentJourney({
       null,
     [mine, today],
   );
-  // Most recent finished session — the base for creating a follow-up.
-  const latestDone = mine.find((s) => DONE_STATUSES.includes(s.status));
+  const canUseAI = (session: LessonSession) =>
+    session.RoomMember_sessionId_items.find(member => member.studentId === student.id)?.aiConsent === "granted";
 
   const [busyId, setBusyId] = useState<string | null>(null);
-  const [creating, setCreating] = useState(false);
+  const [creatingIndividual, setCreatingIndividual] = useState(false);
   const [composing, setComposing] = useState(false);
   const [aiDraft, setAiDraft] = useState<{ sessionId: string; text: string } | null>(null);
   const [error, setError] = useState("");
+  const [summaries, setSummaries] = useState<Record<string, Recap>>({});
+  const [loadingSummaries, setLoadingSummaries] = useState(true);
+  const [summaryError, setSummaryError] = useState("");
+  const [summaryAttempt, setSummaryAttempt] = useState(0);
 
-  async function generateSummary(session: LessonSession) {
-    setBusyId(session.id);
+  useEffect(() => {
+    const controller = new AbortController();
+    void api<{ summaries: Recap[] }>(`/students/${student.id}/ai/summaries`, { signal: controller.signal })
+      .then(({ summaries: items }) => {
+        if (controller.signal.aborted) return;
+        setSummaries(Object.fromEntries(items.filter(item => item.studentId === student.id).map(item => [item.sessionId, item])));
+      })
+      .catch((cause: unknown) => {
+        if (!controller.signal.aborted) setSummaryError(cause instanceof ApiError ? cause.message : "Chưa tải được tổng kết.");
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoadingSummaries(false);
+      });
+    return () => controller.abort();
+  }, [student.id, summaryAttempt]);
+
+  async function saveSummary(sessionId: string, recap?: Recap) {
+    if (busyId) return;
+    setBusyId(sessionId);
     setError("");
     try {
-      const { result } = await api<{
-        result: { id: string; sessionId: string; summary: string };
-      }>(`/sessions/${session.id}/ai/summary`, {
-        method: "POST",
-        body: JSON.stringify({}),
+      const { result } = await api<{ result: Recap }>(`/sessions/${sessionId}/ai/summary`, {
+        method: recap ? "PATCH" : "POST",
+        body: JSON.stringify({ studentId: student.id, ...(recap ? { id: recap.id, action: "approve" } : {}) }),
       });
-      onSessionUpsert({ ...session, summary: result.summary });
+      if (result.studentId !== student.id || result.sessionId !== sessionId) {
+        setError("Tổng kết không khớp với học sinh và buổi đang xem.");
+        return;
+      }
+      setSummaries(items => ({ ...items, [sessionId]: result }));
     } catch (err) {
       setError(
         err instanceof ApiError
           ? err.failure.message
-          : "Không thể tạo tổng kết. Vui lòng thử lại.",
+          : "Không thể lưu tổng kết. Vui lòng thử lại.",
       );
     } finally {
       setBusyId(null);
-    }
-  }
-
-  async function createNextSession() {
-    if (!latestDone) return;
-    setCreating(true);
-    setError("");
-    try {
-      const { session } = await api<{ session: LessonSession }>(
-        `/sessions/${latestDone.id}/next-session`,
-        { method: "POST", body: JSON.stringify({}) },
-      );
-      // Keep the teacher on the path; the new draft becomes the AI-compose target.
-      onSessionUpsert(session);
-    } catch (err) {
-      setError(
-        err instanceof ApiError
-          ? err.failure.message
-          : "Không thể tạo buổi tiếp theo. Vui lòng thử lại.",
-      );
-    } finally {
-      setCreating(false);
     }
   }
 
@@ -183,17 +186,17 @@ export function StudentJourney({
         </div>
       </section>
 
-      {/* Next session — reuse existing backend flows */}
       <section className="card journey-next">
         <div className="section-head">
           <div>
             <h2>Soạn buổi dạy tiếp theo</h2>
             <p>
-              Tạo buổi kế tiếp rồi để AI soạn nội dung dựa trên lộ trình và nhận
-              định đã duyệt của học sinh.
+              Soạn tay hoặc chọn nhận định đã duyệt của {student.name}.
             </p>
           </div>
-          <Sparkles size={20} />
+          {student.status === "active" && <button type="button" className="button primary" onClick={() => setCreatingIndividual(true)}>
+            Tạo buổi riêng <ArrowRight size={14} aria-hidden="true" />
+          </button>}
         </div>
         {live && (
           <div className="journey-next-row journey-next-live">
@@ -206,7 +209,7 @@ export function StudentJourney({
             </button>
           </div>
         )}
-        {composeTarget ? (
+        {composeTarget && (
           <>
             <div className="journey-next-row">
               <div>
@@ -221,7 +224,7 @@ export function StudentJourney({
                 >
                   Mở buổi
                 </button>
-                <button
+                {canUseAI(composeTarget) && <button
                   type="button"
                   className="button primary"
                   disabled={composing}
@@ -234,10 +237,10 @@ export function StudentJourney({
                       <Sparkles size={14} /> Soạn nội dung bằng AI
                     </>
                   )}
-                </button>
+                </button>}
               </div>
             </div>
-            {aiDraft?.sessionId === composeTarget.id && (
+            {canUseAI(composeTarget) && aiDraft?.sessionId === composeTarget.id && (
               <div className="journey-ai-draft">
                 <div className="journey-ai-draft-head">
                   <Sparkles size={15} /> Nội dung AI đề xuất cho buổi tới
@@ -253,28 +256,6 @@ export function StudentJourney({
               </div>
             )}
           </>
-        ) : latestDone ? (
-          <div className="journey-next-row">
-            <div>
-              <strong>Chưa có buổi sắp tới</strong>
-              <p className="muted">
-                Tạo buổi tiếp theo nối tiếp từ “{latestDone.title}”.
-              </p>
-            </div>
-            <button
-              type="button"
-              className="button primary"
-              disabled={creating}
-              onClick={createNextSession}
-            >
-              {creating ? "Đang tạo…" : "Tạo buổi tiếp theo"}
-              {!creating && <ArrowRight size={14} />}
-            </button>
-          </div>
-        ) : (
-          <p className="muted">
-            Chưa có buổi đã kết thúc để làm cơ sở cho buổi tiếp theo.
-          </p>
         )}
       </section>
 
@@ -293,13 +274,23 @@ export function StudentJourney({
           </div>
           <span className="muted">{doneCount} buổi đã diễn ra</span>
         </div>
+        {loadingSummaries && <p className="muted" role="status">Đang tải tổng kết…</p>}
+        {summaryError && <p role="alert">{summaryError}{" "}
+          <button type="button" className="text-button" onClick={() => {
+            setSummaryError("");
+            setLoadingSummaries(true);
+            setSummaryAttempt(attempt => attempt + 1);
+          }}>Tải lại tổng kết</button>
+        </p>}
         {mine.length ? (
           <ol className="journey-timeline">
             {mine.map((s, index) => {
               const n = mine.length - index;
               const done = DONE_STATUSES.includes(s.status);
+              const recap = summaries[s.id];
+              const aiGranted = canUseAI(s);
               return (
-                <li className="journey-item" key={s.id}>
+                <li className="journey-item" key={s.id} data-session-id={s.id}>
                   <span
                     className={`journey-node${done ? " is-done" : ""}`}
                     aria-hidden
@@ -331,9 +322,12 @@ export function StudentJourney({
                     </div>
                     <h3>{s.title}</h3>
                     {s.goal && <p className="journey-goal">{s.goal}</p>}
-                    {s.summary ? (
-                      <p className="journey-summary">{s.summary}</p>
-                    ) : (
+                    {recap?.studentId === student.id ? (
+                      <>
+                        <Status tone={recap.status === "approved" ? "green" : "amber"}>{recap.status === "approved" ? "Tổng kết đã duyệt" : "Bản nháp AI"}</Status>
+                        <p className="journey-summary">{recap.summary}</p>
+                      </>
+                    ) : done && !loadingSummaries && !summaryError && (
                       <p className="journey-summary is-empty">
                         Chưa có tổng kết cho buổi này.
                       </p>
@@ -346,18 +340,18 @@ export function StudentJourney({
                       >
                         <FileText size={14} /> Xem lại buổi học
                       </button>
-                      {done && (
+                      {done && aiGranted && (
                         <button
                           type="button"
                           className="text-button"
-                          disabled={busyId === s.id}
-                          onClick={() => generateSummary(s)}
+                          disabled={!!busyId || loadingSummaries || !!summaryError}
+                          onClick={() => void saveSummary(s.id)}
                         >
                           {busyId === s.id ? (
                             <>
                               <Clock size={14} /> Đang tổng kết…
                             </>
-                          ) : s.summary ? (
+                          ) : recap ? (
                             <>
                               <RefreshCw size={14} /> Tạo lại tổng kết
                             </>
@@ -366,6 +360,11 @@ export function StudentJourney({
                               <Sparkles size={14} /> Tổng kết bằng AI
                             </>
                           )}
+                        </button>
+                      )}
+                      {done && aiGranted && recap?.status === "draft" && (
+                        <button type="button" className="text-button" disabled={!!busyId} onClick={() => void saveSummary(s.id, recap)}>
+                          <CheckCircle2 size={14} /> Duyệt tổng kết
                         </button>
                       )}
                     </div>
@@ -381,6 +380,8 @@ export function StudentJourney({
           </div>
         )}
       </section>
+      {creatingIndividual && <NextIndividualSession student={student} sessions={mine} onClose={() => setCreatingIndividual(false)}
+        onCreated={onIndividualSessionCreated} />}
     </div>
   );
 }

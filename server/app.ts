@@ -5,6 +5,7 @@ import cookieParser from "cookie-parser";
 import { requestId, originGuard, fail, db, type AppConfig } from "./context.js";
 import { attachClassroomRealtime } from "./realtime.js";
 import { aiRouter } from "./routes/ai.js";
+import { assignmentIntakeRouter } from "./routes/assignmentIntake.js";
 import { activeAIProvider, isAIConfigured } from "./ai/index.js";
 import { authRouter } from "./routes/auth.js";
 import { classroomRouter } from "./routes/classroom.js";
@@ -68,6 +69,7 @@ export function createApp(config?: AppConfig) {
       });
     });
     app.use("/api/v1/auth", authRouter(config));
+    app.use("/api/v1", assignmentIntakeRouter(config));
     app.use("/api/v1", classroomRouter(config));
     app.use("/api/v1", classesRouter(config));
     app.use("/api/v1", classRoomsRouter(config));
@@ -102,6 +104,8 @@ export function createApp(config?: AppConfig) {
             : 409,
         error.code,
         error.message,
+        error.details,
+        error.latestVersion,
       );
     fail(res, 500, "INTERNAL_ERROR", "Không thể hoàn thành yêu cầu");
   };

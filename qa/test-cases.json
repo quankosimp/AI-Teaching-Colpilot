@@ -1,13 +1,13 @@
 {
   "manifestVersion": "1.0.0",
   "contractVersion": "v1",
-  "description": "Test scenarios and evidence manifest for 60 P0 requirements. All entries are planned until validated against implemented code.",
+  "description": "Scenarios for 60 legacy P0 requirements and seven pilot v0.2 requirements. Planned coverage is not an executed pass.",
   "rules": {
     "noFakes": "CI-Mock passed does not equal Real-HTTPS verified.",
     "untestedNotPassed": "Manifest entries with status planned must not be counted as passed tests."
   },
   "totalP0Requirements": 60,
-  "totalScenarios": 132,
+  "totalScenarios": 146,
   "scenarios": [
     {
       "testId": "T-AUTH-001-POS",
@@ -2110,6 +2110,203 @@
       "environment": "CI-Mock",
       "contractVersion": "v1",
       "status": "planned"
+    },
+    {
+      "testId": "T-INTAKE-001-POS",
+      "srsId": "INTAKE 001",
+      "type": "POS",
+      "title": "Ca thành công · Giao và nộp bài ngoài phòng",
+      "acceptanceCriteria": "Với AI tắt, học sinh dùng điện thoại nộp trong hạn khi buổi Copilot còn nháp hoặc đã đóng. Tải lại khi link còn hiệu lực thấy cùng biên nhận. Hai yêu cầu đồng thời cho cùng lần tải, kể cả khi phản hồi đầu bị mất, chỉ chốt một bài và trả cùng biên nhận.",
+      "qaTasks": [
+        "S2-QA"
+      ],
+      "tier": "pilot",
+      "environment": "Real-HTTPS staging",
+      "srsVersion": "0.2",
+      "status": "planned"
+    },
+    {
+      "testId": "T-INTAKE-001-NEG",
+      "srsId": "INTAKE 001",
+      "type": "NEG",
+      "title": "Ca từ chối và biên · Giao và nộp bài ngoài phòng",
+      "acceptanceCriteria": "Từ chối tệp sai loại hoặc vượt 10 MiB, link sai hoặc đã đóng/hết hạn, giả mạo học sinh/buổi và chốt sau khi link bị thu hồi. Kiểm hồi quy LIVE 005 để công cụ phòng đã kết thúc vẫn từ chối ghi. Link hết hạn hướng dẫn xin link mới.",
+      "qaTasks": [
+        "S2-QA"
+      ],
+      "tier": "pilot",
+      "environment": "Real-HTTPS staging",
+      "srsVersion": "0.2",
+      "status": "planned"
+    },
+    {
+      "testId": "T-WORK-001-POS",
+      "srsId": "WORK 001",
+      "type": "POS",
+      "title": "Ca thành công · Việc cần làm theo bài nộp",
+      "acceptanceCriteria": "Nộp bài trong buổi nháp thì mục xuất hiện ở hàng chờ. Đóng link sau khi nộp vẫn mở đúng bài và duyệt được. Duyệt hợp lệ chuyển trạng thái sang Đã duyệt, sửa nguồn đưa lại vào Cần duyệt với lý do và lối duyệt lại.",
+      "qaTasks": [
+        "S2-QA"
+      ],
+      "tier": "pilot",
+      "environment": "Real-HTTPS staging",
+      "srsVersion": "0.2",
+      "status": "planned"
+    },
+    {
+      "testId": "T-WORK-001-NEG",
+      "srsId": "WORK 001",
+      "type": "NEG",
+      "title": "Ca từ chối và biên · Việc cần làm theo bài nộp",
+      "acceptanceCriteria": "Link đã đóng mà chưa nộp không xuất hiện như bài chờ duyệt. Claim chờ duyệt, bị từ chối hoặc có nguồn mất hiệu lực không làm mục hiện Đã duyệt. Gia sư workspace khác bị từ chối khi đọc hàng chờ hoặc mở trực tiếp một mục.",
+      "qaTasks": [
+        "S2-QA"
+      ],
+      "tier": "pilot",
+      "environment": "Real-HTTPS staging",
+      "srsVersion": "0.2",
+      "status": "planned"
+    },
+    {
+      "testId": "T-REV-007-POS",
+      "srsId": "REV 007",
+      "type": "POS",
+      "title": "Ca thành công · Duyệt và duyệt lại đúng phiên bản",
+      "acceptanceCriteria": "Hai hồ sơ trùng tên có ID khác nhau. Gia sư xem tệp gốc, duyệt và chỉ hồ sơ đúng em hiện nhận định. Khi nguồn thay đổi, gia sư có thể duyệt lại trên cùng Claim. Thử lại cùng yêu cầu sau mất phản hồi trả kết quả đã lưu và giữ đúng một revision mới.",
+      "qaTasks": [
+        "S2-QA"
+      ],
+      "tier": "pilot",
+      "environment": "Real-HTTPS staging",
+      "srsVersion": "0.2",
+      "status": "planned"
+    },
+    {
+      "testId": "T-REV-007-NEG",
+      "srsId": "REV 007",
+      "type": "NEG",
+      "title": "Ca từ chối và biên · Duyệt và duyệt lại đúng phiên bản",
+      "acceptanceCriteria": "Hai tab duyệt, nguồn hoặc Claim thay đổi sau khi xem, hoặc yêu cầu gán lại bài từ link cá nhân đều bị kiểm tra phía server. Phiên bản cũ trả xung đột và giữ bản nháp nhận xét để gia sư xem bản mới. Yêu cầu gán sang em khác bị từ chối. Lỗi giữa các bước ghi không để lại trạng thái duyệt một phần.",
+      "qaTasks": [
+        "S2-QA"
+      ],
+      "tier": "pilot",
+      "environment": "Real-HTTPS staging",
+      "srsVersion": "0.2",
+      "status": "planned"
+    },
+    {
+      "testId": "T-PLAN-006-POS",
+      "srsId": "PLAN 006",
+      "type": "POS",
+      "title": "Ca thành công · Chuẩn bị buổi riêng từ đúng hồ sơ",
+      "acceptanceCriteria": "Từ hồ sơ em A, gia sư tạo buổi riêng gồm đúng A, gắn Claim đã duyệt của A từ bài ngoài phòng, rồi đánh dấu hoạt động đã thực hiện. Thao tác đánh dấu lặp chỉ ghi một lần sử dụng lại. Khi chưa có nguồn, gia sư vẫn tạo được kế hoạch thủ công.",
+      "qaTasks": [
+        "S2-QA"
+      ],
+      "tier": "pilot",
+      "environment": "Real-HTTPS staging",
+      "srsVersion": "0.2",
+      "status": "planned"
+    },
+    {
+      "testId": "T-PLAN-006-NEG",
+      "srsId": "PLAN 006",
+      "type": "NEG",
+      "title": "Ca từ chối và biên · Chuẩn bị buổi riêng từ đúng hồ sơ",
+      "acceptanceCriteria": "Từ chối nguồn của em B, nguồn khác workspace, Claim chưa duyệt hoặc revision cũ. Khi nguồn đổi sau lúc tạo bản nháp, đánh dấu cần xem lại và yêu cầu xử lý nguồn trước khi tính một lần sử dụng lại. Từ chối thêm học sinh đã lưu trữ vào buổi mới.",
+      "qaTasks": [
+        "S2-QA"
+      ],
+      "tier": "pilot",
+      "environment": "Real-HTTPS staging",
+      "srsVersion": "0.2",
+      "status": "planned"
+    },
+    {
+      "testId": "T-SHARE-001-POS",
+      "srsId": "SHARE 001",
+      "type": "POS",
+      "title": "Ca thành công · Bản xem trước để chia sẻ với phụ huynh",
+      "acceptanceCriteria": "Gia sư xem và sao chép bản tóm tắt của đúng một em với các nguồn đã duyệt còn hiệu lực. Bốn phần có ngữ cảnh đọc được và gia sư quyết định thời điểm chia sẻ.",
+      "qaTasks": [
+        "S2-QA"
+      ],
+      "tier": "pilot",
+      "environment": "Real-HTTPS staging",
+      "srsVersion": "0.2",
+      "status": "planned"
+    },
+    {
+      "testId": "T-SHARE-001-NEG",
+      "srsId": "SHARE 001",
+      "type": "NEG",
+      "title": "Ca từ chối và biên · Bản xem trước để chia sẻ với phụ huynh",
+      "acceptanceCriteria": "Loại ghi chú riêng, nhận định chưa duyệt, dữ liệu em khác và URL ký bài gốc khỏi nội dung sao chép. Nguồn đổi hoặc bị thu hồi sau lúc mở bản xem trước phải được kiểm lại trước thao tác sao chép. Khi chưa đạt ca quyền, tính năng giữ tắt.",
+      "qaTasks": [
+        "S2-QA"
+      ],
+      "tier": "pilot",
+      "environment": "Real-HTTPS staging",
+      "srsVersion": "0.2",
+      "status": "planned"
+    },
+    {
+      "testId": "T-DATA-001-POS",
+      "srsId": "DATA 001",
+      "type": "POS",
+      "title": "Ca thành công · Consent và yêu cầu dữ liệu",
+      "acceptanceCriteria": "Từ chối hoặc thu hồi AI vẫn cho nộp, duyệt tay và soạn buổi sau. Với dữ liệu tổng hợp trên staging, người được giao trách nhiệm xác minh yêu cầu, xuất đúng hồ sơ, xử lý xóa và ghi biên nhận hoặc audit theo chính sách đã duyệt.",
+      "qaTasks": [
+        "S2-QA"
+      ],
+      "tier": "pilot",
+      "environment": "Real-HTTPS staging",
+      "srsVersion": "0.2",
+      "status": "planned"
+    },
+    {
+      "testId": "T-DATA-001-NEG",
+      "srsId": "DATA 001",
+      "type": "NEG",
+      "title": "Ca từ chối và biên · Consent và yêu cầu dữ liệu",
+      "acceptanceCriteria": "Thu hồi consent trong lúc AI đang chạy chặn ghi hoặc duyệt kết quả. Người yêu cầu chưa được xác minh và trợ giúp vận hành mặc định bị từ chối đọc nội dung học tập. Kiểm tra khả năng truy cập DB, tệp và quy trình xử lý bản sao theo chính sách sau xóa.",
+      "qaTasks": [
+        "S2-QA"
+      ],
+      "tier": "pilot",
+      "environment": "Real-HTTPS staging",
+      "srsVersion": "0.2",
+      "status": "planned"
+    },
+    {
+      "testId": "T-OPS-006-POS",
+      "srsId": "OPS 006",
+      "type": "POS",
+      "title": "Ca thành công · Nghiệm thu vận hành trước pilot",
+      "acceptanceCriteria": "Ứng viên staging hoàn thành demo hai buổi với AI tắt, OAuth thật và thiết bị thật. Ghi kết quả API theo endpoint và tải, ca bàn phím, xác minh UI và ảnh trước/sau. Restore vào môi trường sạch mở được đúng phiên bản bài, minh chứng và báo cáo thời gian khôi phục.",
+      "qaTasks": [
+        "S2-QA"
+      ],
+      "tier": "pilot",
+      "environment": "Real-HTTPS staging",
+      "srsVersion": "0.2",
+      "status": "planned"
+    },
+    {
+      "testId": "T-OPS-006-NEG",
+      "srsId": "OPS 006",
+      "type": "NEG",
+      "title": "Ca từ chối và biên · Nghiệm thu vận hành trước pilot",
+      "acceptanceCriteria": "Kiểm hai workspace, gián đoạn mạng, quyền tệp, và dependency lỗi. Log loại token, prompt và nội dung bài. Ứng viên thiếu bằng chứng quyền, thiết bị, OAuth thật, restore hoặc còn lỗi chặn luồng chính thì chưa qua cổng Pilot-1to1.",
+      "qaTasks": [
+        "S2-QA"
+      ],
+      "tier": "pilot",
+      "environment": "Real-HTTPS staging",
+      "srsVersion": "0.2",
+      "status": "planned"
     }
-  ]
+  ],
+  "totalPilotRequirements": 7
 }

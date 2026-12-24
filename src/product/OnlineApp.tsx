@@ -39,6 +39,7 @@ import {
 import { ClassesHome } from "./classHome";
 import { DashboardHome } from "./classHome/DashboardHome";
 import { AfterClass } from "./classHome/AfterClass";
+import { AiConsentControl, type AiConsentState } from "./classHome/AiConsent";
 import { LandingPage } from "./LandingPage";
 import { MaterialClassesDialog } from "./classHome/ClassMaterials";
 import { LiveRoom } from "./LiveRoom";
@@ -60,7 +61,14 @@ type Student = {
   initials: string;
   color: string;
   version: number;
+  aiConsentAt?: string | null;
+  aiConsentRevokedAt?: string | null;
 };
+function profileConsent(student: Student): AiConsentState {
+  if (student.aiConsentRevokedAt && (!student.aiConsentAt ||
+    Date.parse(student.aiConsentRevokedAt) >= Date.parse(student.aiConsentAt))) return "revoked";
+  return student.aiConsentAt ? "granted" : "unset";
+}
 type Teacher = { id: string; name: string; email: string };
 type Page =
   | "dashboard"
@@ -576,12 +584,12 @@ export default function OnlineApp() {
     if (next.status === "live") openRoom(next.id);
     else openLesson(next.id, pupil.id);
   };
-  const updateLesson = (updated: Session, notice?: string) => {
+  const updateLesson = useCallback((updated: Session, notice?: string) => {
     setSessions(items => items.some(item => item.id === updated.id)
       ? items.map(item => item.id === updated.id && item.version <= updated.version ? updated : item)
       : [updated, ...items]);
     if (notice) setLessonNotice({ id: updated.id, text: notice });
-  };
+  }, []);
   const attachMaterial = async (target: Session, material: Material) => {
     try {
       const { session: updated } = await api<{ session: Session }>("/sessions/" + target.id + "/materials", {
@@ -801,6 +809,7 @@ export default function OnlineApp() {
               sessionId={afterSession}
               onBack={() => { void reload(); backToClass(); }}
               onOpenGrading={(id) => { openRoom(id, "grading"); setRoomBackToAfter(id); }}
+              onOpenStudent={(id) => { setSelectedStudent(id); navigate("student"); }}
             />
           )}
           {page === "students" && (
@@ -1315,6 +1324,11 @@ export default function OnlineApp() {
                         <h3>Ghi chú riêng của giáo viên</h3>
                         <p>{student.notes || "Chưa có ghi chú riêng."}</p>
                       </div>
+                      <div className="profile-note-box cls">
+                        <h3>Đồng ý dùng AI</h3>
+                        <AiConsentControl key={student.id} studentId={student.id} name={student.name}
+                          state={profileConsent(student)} onChanged={() => void reload()} />
+                      </div>
                     </section>
                     <section className="card">
                       <div className="section-head">
@@ -1360,21 +1374,18 @@ export default function OnlineApp() {
                 )}
                 {profileTab === "journey" && (
                   <StudentJourney
+                    key={student.id}
                     student={student}
                     sessions={sessions}
                     students={students}
                     studentHistory={studentHistory}
                     onOpenSession={openLessonFromList}
                     onOpenNext={() => openPupilLesson(student)}
-                    onSessionUpsert={(updated) =>
-                      setSessions((items) =>
-                        items.some((item) => item.id === updated.id)
-                          ? items.map((item) =>
-                              item.id === updated.id ? updated : item,
-                            )
-                          : [updated, ...items],
-                      )
-                    }
+                    onIndividualSessionCreated={(created) => {
+                      setRoomClass("");
+                      openLesson(created.id, student.id);
+                      updateLesson(created, "Đã tạo buổi riêng.");
+                    }}
                   />
                 )}
                 {profileTab === "history" && (

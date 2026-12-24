@@ -121,6 +121,7 @@ enum ClaimStatus {
 
 enum AIKind {
   suggestion
+  session_summary
   claim_draft
   plan_suggestion
   grading_hint
@@ -232,6 +233,8 @@ model Student {
   SessionEventOutbox_targetStudentId_items SessionEventOutbox[] @relation("SessionEventOutbox_targetStudentId")
   StudentRoomSession_studentId_items       StudentRoomSession[] @relation("StudentRoomSession_studentId")
 
+  AssignmentIntake_items                   AssignmentIntake[]
+
   @@index([teacherId, status])
 }
 
@@ -333,6 +336,7 @@ model Session {
   completedActivityIds               String[]
   dismissedSuggestionIds             String[]
   reviewNote                         String?              @db.Text
+  summary                            String?              @db.Text
   startedAt                          DateTime?
   endedAt                            DateTime?
   reviewedAt                         DateTime?
@@ -362,6 +366,7 @@ model Session {
   SessionEventOutbox_sessionId_items SessionEventOutbox[] @relation("SessionEventOutbox_sessionId")
   AuditLog_sessionId_items           AuditLog[]           @relation("AuditLog_sessionId")
   StudentRoomSession_sessionId_items StudentRoomSession[] @relation("StudentRoomSession_sessionId")
+  AssignmentIntake_items             AssignmentIntake[]
 }
 
 model Activity {
@@ -413,6 +418,7 @@ model RoomMember {
   sessionIdRef                      Session              @relation("RoomMember_sessionId", fields: [sessionId], references: [id], onDelete: Restrict)
   studentIdRef                      Student              @relation("RoomMember_studentId", fields: [studentId], references: [id], onDelete: Restrict)
   StudentRoomSession_memberId_items StudentRoomSession[] @relation("StudentRoomSession_memberId")
+  AssignmentIntake_items             AssignmentIntake[]
 
   @@unique([sessionId, studentId])
 }
@@ -562,6 +568,7 @@ model Submission {
   studentIdRef                Student          @relation("Submission_studentId", fields: [studentId], references: [id], onDelete: Restrict)
   activityIdRef               Activity?        @relation("Submission_activityId", fields: [activityId], references: [id], onDelete: Restrict)
   Evidence_submissionId_items Evidence[]       @relation("Evidence_submissionId")
+  AssignmentIntake             AssignmentIntake?
 }
 
 model RoomMessage {
@@ -660,6 +667,7 @@ model Claim {
   studentIdRef                Student         @relation("Claim_studentId", fields: [studentId], references: [id], onDelete: Restrict)
   reviewedByRef               Teacher?        @relation("Claim_reviewedBy", fields: [reviewedBy], references: [id], onDelete: Restrict)
   ClaimRevision_claimId_items ClaimRevision[] @relation("ClaimRevision_claimId")
+  AssignmentIntake             AssignmentIntake?
 }
 
 model ClaimRevision {
@@ -699,6 +707,8 @@ model AIRequest {
   sessionIdRef    Session    @relation("AIRequest_sessionId", fields: [sessionId], references: [id], onDelete: Restrict)
   activityIdRef   Activity?  @relation("AIRequest_activityId", fields: [activityId], references: [id], onDelete: Restrict)
   studentIdRef    Student    @relation("AIRequest_studentId", fields: [studentId], references: [id], onDelete: Restrict)
+
+  @@index([studentId, kind, sessionId, createdAt])
 }
 
 model SessionEventOutbox {
@@ -762,6 +772,7 @@ model UploadIntent {
   purpose    String    @default("material")
   sessionId  String?   @db.Uuid
   studentId  String?   @db.Uuid
+  assignmentId String? @db.Uuid
   storageKey String    @unique
   fileName   String
   mimeType   String
@@ -771,7 +782,33 @@ model UploadIntent {
   usedAt     DateTime?
   createdAt  DateTime  @default(now())
   teacher    Teacher   @relation(fields: [teacherId], references: [id], onDelete: Restrict)
+  assignment AssignmentIntake? @relation(fields: [assignmentId], references: [id], onDelete: SetNull)
 
   @@index([teacherId, expiresAt])
   @@index([sessionId, studentId, expiresAt])
+  @@index([assignmentId, expiresAt])
+}
+
+model AssignmentIntake {
+  id                String         @id @default(uuid()) @db.Uuid
+  sessionId         String         @db.Uuid
+  studentId         String         @db.Uuid
+  roomMemberId      String?        @db.Uuid
+  title             String
+  closesAt          DateTime
+  revokedAt         DateTime?
+  createdAt         DateTime       @default(now())
+  submissionId      String?        @unique @db.Uuid
+  submittedUploadId String?        @db.Uuid
+  claimId           String?        @unique @db.Uuid
+  session           Session        @relation(fields: [sessionId], references: [id], onDelete: Restrict)
+  student           Student        @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  roomMember        RoomMember?    @relation(fields: [roomMemberId], references: [id], onDelete: SetNull)
+  submission        Submission?    @relation(fields: [submissionId], references: [id], onDelete: Restrict)
+  claim             Claim?         @relation(fields: [claimId], references: [id], onDelete: Restrict)
+  uploads           UploadIntent[]
+
+  @@index([sessionId, createdAt])
+  @@index([studentId])
+  @@index([roomMemberId])
 }

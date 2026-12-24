@@ -5,8 +5,12 @@ import type {
   CircuitStatus,
   ClaimDraftRequestInput,
   ClaimDraftResult,
+  LessonContentInput,
+  LessonContentResult,
   PlanSuggestionInput,
   PlanSuggestionResult,
+  SessionSummaryInput,
+  SessionSummaryResult,
   TeachingRequestInput,
   TeachingSuggestionResult,
 } from "./types.js";
@@ -308,6 +312,121 @@ export class RealGeminiAdapter implements AIAdapter {
       this.recordFailure();
       const sanitized = sanitizeErrorMessage(err);
       throw new Error(`AI_UNAVAILABLE: ${sanitized}`);
+    }
+  }
+
+  async generateSessionSummary(input: SessionSummaryInput): Promise<SessionSummaryResult> {
+    this.checkCircuit();
+
+    const names = input.studentNames || [];
+    const cleanTitle = sanitizeContext(input.session.title, names);
+    const cleanGoal = sanitizeContext(input.session.goal || "", names);
+    const cleanSubject = sanitizeContext(input.student.subject || "", names);
+    const cleanGrade = sanitizeContext(input.student.grade || "", names);
+    const cleanPrompt = sanitizeContext(input.prompt || "", names);
+    const cleanClaims = input.approvedClaims.map((c) => sanitizeContext(c, names));
+
+    const prompt = [
+      "Bạn là trợ lý tổng kết buổi học cho giáo viên gia sư. Viết một đoạn tổng kết ngắn (2–4 câu) bằng tiếng Việt về những gì học sinh đã đạt được trong buổi, dựa trên các nhận định đã duyệt. Không nhắc tên riêng học sinh, không bịa thông tin ngoài dữ liệu cung cấp.",
+      `Buổi học: ${cleanTitle}.`,
+      cleanGoal ? `Mục tiêu buổi: ${cleanGoal}.` : "",
+      cleanSubject ? `Môn: ${cleanSubject}.` : "",
+      cleanGrade ? `Khối lớp: ${cleanGrade}.` : "",
+      cleanPrompt ? `Yêu cầu thêm từ giáo viên: ${cleanPrompt}.` : "",
+      cleanClaims.length > 0
+        ? `Nhận định đã duyệt:\n${cleanClaims.map((c) => `- ${c}`).join("\n")}`
+        : "Chưa có nhận định đã duyệt cho buổi này; hãy nêu rằng buổi chưa có minh chứng tổng kết.",
+    ].filter(Boolean).join("\n");
+
+    try {
+      const response = await this.client.models.generateContent({
+        model: this.model,
+        contents: prompt,
+        config: {
+          abortSignal: AbortSignal.timeout(this.timeoutMs),
+          maxOutputTokens: 1024,
+          temperature: 0.4,
+          thinkingConfig: { thinkingBudget: 0 },
+        },
+      });
+
+      const summary = response.text?.trim();
+      if (!summary) throw new Error("Gemini không trả tổng kết; có thể thử lại");
+
+      this.recordSuccess();
+      return {
+        summary,
+        provider: this.provider,
+        model: this.model,
+        modelVersion: response.modelVersion || this.model,
+        contextSummary: `Session=${cleanTitle}; Claims=${cleanClaims.length}`,
+        promptUsed: prompt,
+        promptVersion: "session-summary-v1",
+      };
+    } catch (err) {
+      this.recordFailure();
+      throw new Error(`AI_UNAVAILABLE: ${sanitizeErrorMessage(err)}`);
+    }
+  }
+
+  async generateLessonContent(input: LessonContentInput): Promise<LessonContentResult> {
+    this.checkCircuit();
+
+    const names = input.studentNames || [];
+    const cleanTitle = sanitizeContext(input.material.title, names);
+    const cleanSubject = sanitizeContext(input.material.subject, names);
+    const cleanGrade = sanitizeContext(input.material.grade, names);
+    const cleanLevel = sanitizeContext(input.material.level, names);
+    const cleanTopic = sanitizeContext(input.material.topic, names);
+    const cleanGoal = sanitizeContext(input.sessionGoal || "", names);
+    const cleanPrompt = sanitizeContext(input.prompt || "", names);
+
+    const kindLabel: Record<string, string> = {
+      exam: "Soạn đề kiểm tra ngắn (3–5 câu, phù hợp 1 buổi học) dựa trên tài liệu",
+      exercise: "Soạn bài tập luyện tập (3–5 bài) dựa trên tài liệu",
+      lesson_plan: "Soạn giáo án ngắn (mục tiêu, 4 phần: khởi động, lý thuyết, luyện tập, tổng kết) cho buổi học",
+    };
+
+    const prompt = [
+      "Bạn là trợ lý soạn bài cho giáo viên gia sư. Trả lời bằng tiếng Việt, ngắn gọn, thiết thực, không nhắc tên riêng học sinh.",
+      `Yêu cầu: ${kindLabel[input.kind] || "Hỗ trợ soạn bài"}.`,
+      `Tên tài liệu: ${cleanTitle}.`,
+      cleanSubject ? `Môn học: ${cleanSubject}.` : "",
+      cleanGrade ? `Khối lớp: ${cleanGrade}.` : "",
+      cleanLevel ? `Mức độ: ${cleanLevel}.` : "",
+      cleanTopic ? `Chủ đề: ${cleanTopic}.` : "",
+      cleanGoal ? `Mục tiêu buổi học: ${cleanGoal}.` : "",
+      cleanPrompt ? `Yêu cầu thêm từ giáo viên: ${cleanPrompt}.` : "",
+    ].filter(Boolean).join("\n");
+
+    try {
+      const response = await this.client.models.generateContent({
+        model: this.model,
+        contents: prompt,
+        config: {
+          abortSignal: AbortSignal.timeout(this.timeoutMs),
+          maxOutputTokens: 2048,
+          temperature: 0.5,
+          thinkingConfig: { thinkingBudget: 0 },
+        },
+      });
+
+      const text = response.text?.trim();
+      if (!text) throw new Error("Gemini không trả nội dung; có thể thử lại");
+
+      this.recordSuccess();
+      return {
+        text,
+        provider: this.provider,
+        model: this.model,
+        modelVersion: response.modelVersion || this.model,
+        contextSummary: `Kind=${input.kind}; Material=${cleanTitle}`,
+        promptUsed: prompt,
+        promptVersion: `lesson-content-${input.kind}-v1`,
+      };
+    } catch (err) {
+      this.recordFailure();
+      throw new Error(`AI_UNAVAILABLE: ${sanitizeErrorMessage(err)}`);
     }
   }
 }

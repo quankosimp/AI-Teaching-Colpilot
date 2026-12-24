@@ -3,8 +3,12 @@ import type {
   CircuitStatus,
   ClaimDraftRequestInput,
   ClaimDraftResult,
+  LessonContentInput,
+  LessonContentResult,
   PlanSuggestionInput,
   PlanSuggestionResult,
+  SessionSummaryInput,
+  SessionSummaryResult,
   TeachingRequestInput,
   TeachingSuggestionResult,
 } from "./types.js";
@@ -197,6 +201,97 @@ export class FakeAIAdapter implements AIAdapter {
       contextSummary: `${input.observations.length} observations evaluated`,
       promptUsed: fullInstruction,
       promptVersion: "claim-draft-v1",
+    };
+  }
+
+  async generateLessonContent(
+    input: LessonContentInput,
+  ): Promise<LessonContentResult> {
+    this.callCount += 1;
+    this.checkCircuit();
+
+    const names = input.studentNames || [];
+    const cleanTitle = sanitizeContext(input.material.title, names);
+    const cleanSubject = sanitizeContext(input.material.subject, names);
+    const cleanGrade = sanitizeContext(input.material.grade, names);
+    const cleanLevel = sanitizeContext(input.material.level, names);
+    const cleanTopic = sanitizeContext(input.material.topic, names);
+    const cleanGoal = sanitizeContext(input.sessionGoal || "", names);
+    const cleanPrompt = sanitizeContext(input.prompt || "", names);
+    const kind = input.kind;
+
+    const fullInstruction = [
+      `Loại tạo nội dung: ${kind}.`,
+      `Tài liệu: ${cleanTitle}.`,
+      cleanSubject ? `Môn: ${cleanSubject}.` : "",
+      cleanGrade ? `Khối: ${cleanGrade}.` : "",
+      cleanLevel ? `Mức: ${cleanLevel}.` : "",
+      cleanTopic ? `Chủ đề: ${cleanTopic}.` : "",
+      cleanGoal ? `Mục tiêu buổi học: ${cleanGoal}.` : "",
+      cleanPrompt ? `Yêu cầu thêm: ${cleanPrompt}.` : "",
+    ].filter(Boolean).join("\n");
+
+    this.lastDispatchedPrompt = fullInstruction;
+
+    let text = "";
+    if (kind === "exam") {
+      text = `[Đề bài mô phỏng - ${cleanTitle}]\n- Câu 1: Nêu khái niệm cơ bản của ${cleanTopic || cleanSubject}.\n- Câu 2: Áp dụng kiến thức vừa học để giải bài tập minh họa.\n- Câu 3 (nâng cao): Phân tích và trình bày cách giải một bài toán thực tế liên quan đến ${cleanTopic || cleanTitle}.`;
+    } else if (kind === "exercise") {
+      text = `[Bài tập mô phỏng - ${cleanTitle}]\n- Bài 1 (cơ bản): Luyện tập ${cleanTopic || cleanSubject} theo mẫu đã học.\n- Bài 2 (trung bình): Vận dụng công thức để giải bài tập dạng mới.\n- Bài 3 (nâng cao): Bài tập tổng hợp kết hợp nhiều kiến thức từ ${cleanTitle}.`;
+    } else {
+      text = `[Giáo án mô phỏng - ${cleanTitle}]\n1. Khởi động (5 phút): Đặt câu hỏi ôn tập kiến thức cũ liên quan đến ${cleanTopic || cleanSubject}.\n2. Lý thuyết (15 phút): Trình bày nội dung chính từ ${cleanTitle}, tập trung vào khái niệm trọng tâm.\n3. Luyện tập (20 phút): Giao bài tập áp dụng mức độ ${cleanLevel || "cơ bản"} cho học sinh.\n4. Tổng kết (5 phút): Nhắc lại mục tiêu và dặn dò chuẩn bị bài tiếp theo.`;
+    }
+
+    this.recordSuccess();
+    return {
+      text,
+      provider: this.provider,
+      model: this.model,
+      modelVersion: this.modelVersion,
+      contextSummary: `Kind=${kind}; Material=${cleanTitle}; Grade=${cleanGrade || "default"}`,
+      promptUsed: fullInstruction,
+      promptVersion: `lesson-content-${kind}-v1`,
+    };
+  }
+
+  async generateSessionSummary(
+    input: SessionSummaryInput,
+  ): Promise<SessionSummaryResult> {
+    this.callCount += 1;
+    this.checkCircuit();
+
+    const names = input.studentNames || [];
+    const cleanTitle = sanitizeContext(input.session.title, names);
+    const cleanGoal = sanitizeContext(input.session.goal || "", names);
+    const cleanPrompt = sanitizeContext(input.prompt || "", names);
+    const cleanClaims = input.approvedClaims.map((c) => sanitizeContext(c, names));
+
+    const fullInstruction = [
+      `Buổi học: ${cleanTitle}.`,
+      cleanGoal ? `Mục tiêu buổi: ${cleanGoal}.` : "",
+      cleanPrompt ? `Yêu cầu thêm: ${cleanPrompt}.` : "",
+      cleanClaims.length > 0
+        ? `Nhận định đã duyệt:\n${cleanClaims.map((c) => `- ${c}`).join("\n")}`
+        : "Chưa có nhận định đã duyệt cho buổi này.",
+    ].filter(Boolean).join("\n");
+
+    this.lastDispatchedPrompt = fullInstruction;
+
+    const summary = cleanClaims.length > 0
+      ? `[Tổng kết buổi - ${cleanTitle}] Buổi học tập trung vào ${cleanGoal || "các nội dung trọng tâm"}. Kết quả ghi nhận: ${cleanClaims
+          .map((c) => c.replace(/\.$/, ""))
+          .join("; ")}. Giáo viên nên tiếp tục củng cố các điểm còn yếu ở buổi tiếp theo.`
+      : `[Tổng kết buổi - ${cleanTitle}] Buổi học tập trung vào ${cleanGoal || "các nội dung trọng tâm"}. Chưa có nhận định đã duyệt; hãy đối chiếu minh chứng sau buổi để bổ sung tổng kết.`;
+
+    this.recordSuccess();
+    return {
+      summary,
+      provider: this.provider,
+      model: this.model,
+      modelVersion: this.modelVersion,
+      contextSummary: `Session=${cleanTitle}; Claims=${cleanClaims.length}`,
+      promptUsed: fullInstruction,
+      promptVersion: "session-summary-v1",
     };
   }
 

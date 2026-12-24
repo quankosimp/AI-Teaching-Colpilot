@@ -35,6 +35,7 @@ test("G1-AUTH004: Runtime production mock guard rejects demo auth in production 
   const prodConfig = {
     mode: "production" as const,
     origin: "https://demo.example.com",
+    allowedOrigins: ["https://demo.example.com"],
     jwtSecret: new Uint8Array(32),
   };
   const server = createApp(prodConfig).listen(0, "127.0.0.1");

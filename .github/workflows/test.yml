@@ -43,8 +43,57 @@ jobs:
       - name: Typecheck Server
         run: pnpm run typecheck:server
 
-      - name: Run Test Suites (Recursive Discovery)
-        run: pnpm test
+      - name: Install Chromium for browser acceptance
+        run: |
+          npm install --prefix "$RUNNER_TEMP/copilot-browser" --no-audit --no-fund playwright@1.66.1
+          "$RUNNER_TEMP/copilot-browser/node_modules/.bin/playwright" install --with-deps chromium
+
+      - name: Run integration and browser acceptance
+        run: |
+          set -a
+          source .env.example
+          set +a
+          export DOTENV_CONFIG_PATH="$PWD/.env.example"
+          export APP_MODE=test
+          export APP_ORIGIN=http://127.0.0.1:3170
+          export DATABASE_URL="$TEST_DATABASE_URL"
+          export MINIO_BUCKET="$MINIO_TEST_BUCKET"
+          export PORT=3110
+          export QA_BASE_URL="$APP_ORIGIN"
+          export ENABLE_AI=false
+          export RUN_G1_INTEGRATION=1 RUN_G2_INTEGRATION=1
+          export RUN_CLASSES_INTEGRATION=1 RUN_LESSON_INTEGRATION=1
+          export RUN_ASSIGNMENT_ACCEPTANCE=1
+
+          docker compose -p copilot-ci -f compose.local.yml up -d --wait
+          pnpm testdb:reset
+          ENABLE_AI=true node --import tsx server/index.ts > "$RUNNER_TEMP/copilot-api.log" 2>&1 &
+          api_pid=$!
+          API_PROXY_TARGET=http://127.0.0.1:3110 ./node_modules/.bin/vite --host 127.0.0.1 --port 3170 --strictPort > "$RUNNER_TEMP/copilot-web.log" 2>&1 &
+          web_pid=$!
+          trap 'kill "$api_pid" "$web_pid" 2>/dev/null || true' EXIT
+          wait_for_app() {
+            if ! curl --fail --silent --show-error --retry 12 --retry-all-errors --retry-delay 1 \
+              "$QA_BASE_URL/api/v1/health" > /dev/null; then
+              cat "$RUNNER_TEMP/copilot-api.log" "$RUNNER_TEMP/copilot-web.log"
+              return 1
+            fi
+          }
+
+          wait_for_app
+          pnpm test
+          NODE_PATH="$RUNNER_TEMP/copilot-browser/node_modules" BROWSER_BASE_URL="$QA_BASE_URL" \
+            node tests/browser/product/sprint1-assignment.cjs
+
+          # Some HTTP tests exercise the mock AI adapter. Restart for the
+          # two-lesson demo with the server-side AI feature actually disabled.
+          kill "$api_pid"
+          wait "$api_pid" || true
+          ENABLE_AI=false node --import tsx server/index.ts > "$RUNNER_TEMP/copilot-api.log" 2>&1 &
+          api_pid=$!
+          wait_for_app
+          NODE_PATH="$RUNNER_TEMP/copilot-browser/node_modules" BROWSER_BASE_URL="$QA_BASE_URL" \
+            node tests/browser/product/sprint2-two-sessions.cjs
 
       - name: Build Frontend Production Bundle
         run: pnpm run build

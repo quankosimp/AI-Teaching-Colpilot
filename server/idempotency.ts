@@ -3,7 +3,13 @@ import { Prisma } from "@prisma/client";
 import type { Request, Response } from "express";
 import { db, fail } from "./context.js";
 
-type Result = { resourceId: string; replay: boolean } | null;
+type Receipt = { resourceId: string; version?: number };
+type Result = (Receipt & { replay: boolean }) | null;
+function replayReceipt(responseBody: Prisma.JsonValue): NonNullable<Result> {
+  const value = responseBody as Partial<Receipt>;
+  if (!value.resourceId) throw new Error("Invalid idempotency record");
+  return { resourceId: value.resourceId, version: value.version, replay: true };
+}
 export async function lookupReplay(
   req: Request,
   res: Response,
@@ -31,15 +37,13 @@ export async function lookupReplay(
     );
     return null;
   }
-  const value = record.responseBody as { resourceId?: string };
-  if (!value.resourceId) throw new Error("Invalid idempotency record");
-  return { resourceId: value.resourceId, replay: true };
+  return replayReceipt(record.responseBody);
 }
 export async function createOnce(
   req: Request,
   res: Response,
   route: string,
-  create: (tx: Prisma.TransactionClient) => Promise<string>,
+  create: (tx: Prisma.TransactionClient) => Promise<string | Receipt>,
 ): Promise<Result> {
   const key = req.get("Idempotency-Key");
   if (!key || key.length > 128) {
@@ -63,15 +67,14 @@ export async function createOnce(
       );
       return null;
     }
-    const value = record.responseBody as { resourceId?: string };
-    if (!value.resourceId) throw new Error("Invalid idempotency record");
-    return { resourceId: value.resourceId, replay: true };
+    return replayReceipt(record.responseBody);
   };
   const existing = await db.idempotencyRecord.findUnique({ where });
   if (existing) return read();
   try {
     return await db.$transaction(async (tx) => {
-      const resourceId = await create(tx);
+      const created = await create(tx);
+      const receipt = typeof created === "string" ? { resourceId: created } : created;
       await tx.idempotencyRecord.create({
         data: {
           actorId,
@@ -79,11 +82,11 @@ export async function createOnce(
           key,
           requestHash,
           statusCode: 201,
-          responseBody: { resourceId },
+          responseBody: receipt,
           expiresAt: new Date(Date.now() + 24 * 3600_000),
         },
       });
-      return { resourceId, replay: false };
+      return { ...receipt, replay: false };
     });
   } catch (error) {
     if (

@@ -71,6 +71,47 @@ export const ActivityInput = z.strictObject({
   sourceEvidenceIds: z.array(Id),
   sourceClaimRefs: z.array(ClaimRef),
 });
+export const AssignmentReviewInput = z.strictObject({
+  text: z.string().trim().min(1).max(4000),
+  support: SupportLevel.default("ChuaRo"),
+  submissionVersion: z.number().int().positive(),
+  claimRevision: z.number().int().positive().optional(),
+});
+export const AssignmentWorkState = z.enum([
+  "waiting_submission",
+  "needs_review",
+  "reviewed",
+  "closed_unsubmitted",
+]);
+export const AssignmentWorkReason = z.literal("source_changed").nullable();
+export const AssignmentWorkItem = z.strictObject({
+  assignmentId: z.uuid(),
+  sessionId: z.uuid(),
+  sessionTitle: z.string(),
+  sessionStatus: z.enum(["draft", "scheduled", "live", "ended", "reviewed"]),
+  studentId: z.uuid(),
+  studentName: z.string(),
+  title: z.string(),
+  closesAt: z.iso.datetime(),
+  state: AssignmentWorkState,
+  reason: AssignmentWorkReason,
+  submissionId: z.uuid().nullable(),
+  submissionVersion: z.number().int().positive().nullable(),
+  claimId: z.uuid().nullable(),
+  claimRevision: z.number().int().positive().nullable(),
+});
+export type AssignmentWorkItem = z.infer<typeof AssignmentWorkItem>;
+export const IndividualNextSessionInput = z.strictObject({
+  title: z.string().trim().min(1).max(200).optional(),
+  content: z.string().trim().min(1).max(4000).optional(),
+  claimRefs: z.array(z.strictObject({
+    claimId: z.uuid(),
+    revision: z.number().int().positive(),
+  })).max(20).refine((refs) => new Set(refs.map(({ claimId }) => claimId)).size === refs.length),
+});
+export const CompleteActivityInput = z.strictObject({
+  version: z.number().int().positive(),
+});
 export const AnnotationInput = z
   .strictObject({
     activityId: Id,
@@ -262,11 +303,17 @@ export const API_ROUTES = {
   aiUpdate: ["PATCH", "/api/v1/ai-requests/:id"],
   aiClaimsDraft: ["POST", "/api/v1/sessions/:id/ai/claims-draft"],
   aiPlanSuggestions: ["POST", "/api/v1/sessions/:id/ai/plan-suggestions"],
+  aiLessonContent: ["POST", "/api/v1/sessions/:id/ai/lesson-content"],
   claimsList: ["GET", "/api/v1/sessions/:id/claims"],
   claimDraft: ["POST", "/api/v1/sessions/:id/claims/draft"],
   claimReview: ["PATCH", "/api/v1/claims/:id/review"],
   reviewComplete: ["POST", "/api/v1/sessions/:id/complete-review"],
   nextSession: ["POST", "/api/v1/sessions/:id/next-session"],
+  workQueue: ["GET", "/api/v1/work-queue"],
+  assignmentRead: ["GET", "/api/v1/assignments/:id"],
+  assignmentReview: ["POST", "/api/v1/assignments/:id/review"],
+  individualNextSession: ["POST", "/api/v1/students/:id/next-session"],
+  completeActivity: ["POST", "/api/v1/sessions/:id/activities/:activityId/complete"],
 } as const;
 
 // Cached command responses are deliberately restricted to non-secret references.
@@ -430,6 +477,8 @@ export const StudentRecord = StudentInput.extend({
   color: z.string(),
   version: z.number().int().positive(),
   linkVersion: z.number().int().positive().optional(),
+  aiConsentAt: z.iso.datetime({ offset: true }).nullable().optional(),
+  aiConsentRevokedAt: z.iso.datetime({ offset: true }).nullable().optional(),
   archivedAt: z.iso.datetime({ offset: true }).nullable(),
   createdAt: z.iso.datetime({ offset: true }),
   updatedAt: z.iso.datetime({ offset: true }),
@@ -454,8 +503,12 @@ export const REPLAY_ROUTES = [
   "POST /api/v1/sessions/:id/ai/suggestions",
   "POST /api/v1/sessions/:id/ai/claims-draft",
   "POST /api/v1/sessions/:id/ai/plan-suggestions",
+  "POST /api/v1/sessions/:id/ai/lesson-content",
   "POST /api/v1/sessions/:id/claims/draft",
   "POST /api/v1/sessions/:id/next-session",
+  "POST /api/v1/assignments/:id/review",
+  "POST /api/v1/students/:id/next-session",
+  "POST /api/v1/sessions/:id/activities/:activityId/complete",
 ] as const;
 export type AuthMockInput = z.infer<typeof AuthMockInput>;
 export type AuthResponse = z.infer<typeof AuthResponse>;

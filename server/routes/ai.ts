@@ -1,5 +1,6 @@
 import { Router } from "express";
-import { aiAllowed } from "../aiConsent.js";
+import { aiAllowed, lockAiConsent } from "../aiConsent.js";
+import { registerStudentSummaries } from "./studentSummaries.js";
 import { z } from "zod";
 import { filterEligibleApprovedClaims } from "../eligibleClaims.js";
 import {
@@ -25,6 +26,7 @@ import {
   AIClaimsDraftInput,
   AIClaimsDraftResponse,
   AIPlanSources,
+  AILessonContentInput,
 } from "../../contracts/ai.js";
 
 const safeId = z.string().uuid();
@@ -132,7 +134,7 @@ export function aiRouter(config: AppConfig) {
       });
       if (!member)
         return fail(res, 403, "PERMISSION_DENIED", "Học sinh không thuộc buổi học");
-      if (!aiAllowed(member.consent, member.studentIdRef))
+      if (!aiAllowed(member.studentIdRef))
         return fail(
           res,
           403,
@@ -219,7 +221,7 @@ export function aiRouter(config: AppConfig) {
             sessionIdRef: {
               teacherId: res.locals.actor.id,
               RoomMember_sessionId_items: {
-                some: { studentId: parsed.data.studentId, consent: true },
+                some: { studentId: parsed.data.studentId },
               },
             },
           },
@@ -296,10 +298,11 @@ export function aiRouter(config: AppConfig) {
                 studentId: parsed.data.studentId,
               },
             },
-            include: { studentIdRef: { select: { aiConsentAt: true, aiConsentRevokedAt: true } } },
           });
-          if (!currentMember || !aiAllowed(currentMember.consent, currentMember.studentIdRef))
+          if (!currentMember)
             throw new SessionConflict("PERMISSION_DENIED", "Học sinh không còn quyền hoặc thiếu consent");
+
+          await lockAiConsent(tx, parsed.data.studentId, member.studentIdRef.aiConsentAt);
 
           if (eligiblePrior.length) {
             const currentClaims = await tx.claim.findMany({ where: { id: { in: eligiblePrior.map(claim => claim.id) } } });
@@ -307,9 +310,9 @@ export function aiRouter(config: AppConfig) {
             if (eligiblePrior.some(claim => !stillEligible.some(current => current.id === claim.id && current.revision === claim.revision))) {
               throw new SessionConflict("VERSION_CONFLICT", "Lịch sử dùng làm ngữ cảnh đã thay đổi trong khi chờ AI");
             }
-            const consent = await tx.roomMember.findMany({ where: { sessionId: { in: eligiblePrior.map(claim => claim.sessionId) }, studentId: parsed.data.studentId, consent: true } });
-            if (eligiblePrior.some(claim => !consent.some(member => member.sessionId === claim.sessionId))) {
-              throw new SessionConflict("PERMISSION_DENIED", "Lịch sử học sinh không còn được đồng ý sử dụng");
+            const historyMembers = await tx.roomMember.findMany({ where: { sessionId: { in: eligiblePrior.map(claim => claim.sessionId) }, studentId: parsed.data.studentId } });
+            if (eligiblePrior.some(claim => !historyMembers.some(member => member.sessionId === claim.sessionId))) {
+              throw new SessionConflict("PERMISSION_DENIED", "Ngữ cảnh học sinh không còn thuộc buổi đã ghi nhận");
             }
           }
 
@@ -388,7 +391,7 @@ export function aiRouter(config: AppConfig) {
       });
       if (!item)
         return fail(res, 404, "NOT_FOUND", "Không tìm thấy gợi ý AI");
-      if (item.kind === "claim_draft")
+      if (item.kind === "claim_draft" || item.kind === "session_summary")
         return fail(res, 400, "VALIDATION_ERROR", "Nhận định dự thảo cần được xử lý trong phần duyệt nhận định");
 
       const editedText = parsed.data.editedText?.trim() || null;
@@ -595,7 +598,7 @@ export function aiRouter(config: AppConfig) {
       });
       if (!member)
         return fail(res, 403, "PERMISSION_DENIED", "Học sinh không thuộc buổi học");
-      if (!aiAllowed(member.consent, member.studentIdRef))
+      if (!aiAllowed(member.studentIdRef))
         return fail(res, 403, "PERMISSION_DENIED", "Học sinh chưa có sự đồng ý (consent) để sử dụng AI");
 
       const routeKey = `/sessions/${session.id}/ai/claims-draft`;
@@ -763,14 +766,15 @@ export function aiRouter(config: AppConfig) {
                 studentId: targetStudentId,
               },
             },
-            include: { studentIdRef: { select: { aiConsentAt: true, aiConsentRevokedAt: true } } },
           });
-          if (!currentMember || !aiAllowed(currentMember.consent, currentMember.studentIdRef)) {
+          if (!currentMember) {
             throw new SessionConflict(
               "PERMISSION_DENIED",
               "Học sinh đã thu hồi sự đồng ý sử dụng AI",
             );
           }
+
+          await lockAiConsent(tx, targetStudentId, member.studentIdRef.aiConsentAt);
 
           // Query live observation evidence in DB under lock to verify intactness
           const liveObs = await tx.evidence.findMany({
@@ -987,7 +991,7 @@ export function aiRouter(config: AppConfig) {
           "PERMISSION_DENIED",
           "Học sinh không thuộc buổi học",
         );
-      if (!aiAllowed(member.consent, member.studentIdRef))
+      if (!aiAllowed(member.studentIdRef))
         return fail(
           res,
           403,
@@ -1010,7 +1014,7 @@ export function aiRouter(config: AppConfig) {
           sessionIdRef: {
             teacherId: res.locals.actor.id,
             RoomMember_sessionId_items: {
-              some: { studentId: parsed.data.studentId, consent: true },
+              some: { studentId: parsed.data.studentId },
             },
           },
         },
@@ -1122,20 +1126,21 @@ export function aiRouter(config: AppConfig) {
                 studentId: parsed.data.studentId,
               },
             },
-            include: { studentIdRef: { select: { aiConsentAt: true, aiConsentRevokedAt: true } } },
           });
-          if (!currentMember || !aiAllowed(currentMember.consent, currentMember.studentIdRef)) {
+          if (!currentMember) {
             throw new SessionConflict(
               "PERMISSION_DENIED",
               "Học sinh đã thu hồi sự đồng ý sử dụng AI",
             );
           }
 
-          const historyConsent = await tx.roomMember.findMany({ where: {
-            sessionId: { in: preSnapshotClaims.map(claim => claim.sessionId) }, studentId: parsed.data.studentId, consent: true,
+          await lockAiConsent(tx, parsed.data.studentId, member.studentIdRef.aiConsentAt);
+
+          const historyMembers = await tx.roomMember.findMany({ where: {
+            sessionId: { in: preSnapshotClaims.map(claim => claim.sessionId) }, studentId: parsed.data.studentId,
           }, select: { sessionId: true } });
-          if (preSnapshotClaims.some(claim => !historyConsent.some(member => member.sessionId === claim.sessionId))) {
-            throw new SessionConflict("PERMISSION_DENIED", "Lịch sử học sinh không còn được đồng ý sử dụng");
+          if (preSnapshotClaims.some(claim => !historyMembers.some(member => member.sessionId === claim.sessionId))) {
+            throw new SessionConflict("PERMISSION_DENIED", "Ngữ cảnh học sinh không còn thuộc buổi đã ghi nhận");
           }
           // Recheck that eligible claims have not been revised or unapproved
           const liveClaims = await tx.claim.findMany({
@@ -1231,6 +1236,108 @@ export function aiRouter(config: AppConfig) {
       return res.json(status);
     }),
   );
+
+  // 7. Material-Based Lesson Content Generation (POST /sessions/:id/ai/lesson-content)
+  r.post(
+    "/sessions/:id/ai/lesson-content",
+    asyncRoute(async (req, res) => {
+      if (!isAIEnabled()) return fail(res, 503, "AI_UNAVAILABLE", "AI chưa được bật");
+      const adapter = getAIAdapter();
+      if (!adapter || ((config.mode === "production" || config.mode === "staging") && adapter.getCircuitStatus().provider === "mock"))
+        return fail(res, 503, "AI_UNAVAILABLE", "Dịch vụ AI không khả dụng");
+
+      if (!safeId.safeParse(req.params.id).success)
+        return fail(res, 400, "VALIDATION_ERROR", "ID buổi học không hợp lệ");
+
+      const parsed = AILessonContentInput.safeParse(req.body);
+      if (!parsed.success)
+        return fail(res, 400, "VALIDATION_ERROR", "Dữ liệu không hợp lệ");
+
+      const session = await db.session.findUnique({ where: { id: req.params.id } });
+      if (!session) return fail(res, 404, "NOT_FOUND", "Không tìm thấy buổi học");
+      if (session.teacherId !== res.locals.actor.id)
+        return fail(res, 403, "PERMISSION_DENIED", "Không có quyền truy cập buổi học");
+
+      const material = await db.material.findFirst({
+        where: { id: parsed.data.materialId, teacherId: res.locals.actor.id, archivedAt: null },
+      });
+      if (!material) return fail(res, 404, "NOT_FOUND", "Không tìm thấy tài liệu");
+
+      const circuit = getCircuitStatus();
+      if (circuit.circuitOpen)
+        return fail(res, 503, "AI_UNAVAILABLE", "Dịch vụ AI tạm gián đoạn; vui lòng thử lại sau");
+
+      const allStudents = await db.student.findMany({
+        where: { teacherId: res.locals.actor.id },
+        select: { name: true },
+      });
+      const studentNames = allStudents.map((s) => s.name.trim()).filter((n) => n.length > 1);
+
+      let aiResult;
+      try {
+        aiResult = await adapter.generateLessonContent({
+          material: {
+            title: material.title,
+            subject: material.subject,
+            grade: material.grade,
+            level: String(material.level),
+            topic: material.topic,
+          },
+          kind: parsed.data.kind,
+          sessionGoal: session.goal || undefined,
+          prompt: parsed.data.prompt,
+          studentNames,
+        });
+      } catch (err: unknown) {
+        const errorMsg = err instanceof Error ? err.message : "Dịch vụ AI không khả dụng";
+        return fail(res, 503, "AI_UNAVAILABLE",
+          errorMsg.startsWith("AI_") ? errorMsg : "Dịch vụ AI tạm không khả dụng; giáo viên có thể soạn thủ công");
+      }
+
+      const record = await db.aIRequest.create({
+        data: {
+          sessionId: session.id,
+          studentId: session.primaryStudentId || res.locals.actor.id,
+          kind: "suggestion",
+          prompt: aiResult.promptUsed,
+          promptVersion: aiResult.promptVersion,
+          responseText: aiResult.text.slice(0, 8000),
+          contextSummary: aiResult.contextSummary,
+          provider: aiResult.provider,
+          model: aiResult.model,
+          modelVersion: aiResult.modelVersion,
+          status: "ready",
+          actorId: res.locals.actor.id,
+        },
+      });
+
+      await db.auditLog.create({
+        data: {
+          workspaceId: res.locals.actor.workspaceId,
+          actorId: res.locals.actor.id,
+          actorRole: "teacher",
+          action: "ai.lesson_content_generated",
+          targetType: "ai_request",
+          targetId: record.id,
+          sessionId: session.id,
+          requestId: res.locals.requestId,
+          metadata: { kind: parsed.data.kind, materialId: material.id, provider: aiResult.provider },
+        },
+      });
+
+      return res.status(201).json({
+        result: {
+          id: record.id,
+          text: aiResult.text,
+          kind: parsed.data.kind,
+          provider: aiResult.provider,
+          model: aiResult.model,
+        },
+      });
+    }),
+  );
+
+  registerStudentSummaries(r, config);
 
   return r;
 }

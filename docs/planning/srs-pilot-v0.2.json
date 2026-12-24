@@ -1,0 +1,83 @@
+{
+  "version": "SRS v0.2 · Pilot gia sư 1:1",
+  "source": "docs/SRS_AI_Teaching_Copilot_Pilot_1to1_v0.2.docx",
+  "requirements": [
+    {
+      "id": "INTAKE 001",
+      "title": "Giao và nộp bài ngoài phòng",
+      "priority": "P0",
+      "prd_id": "PILOT-01",
+      "baseline_ids": ["AUTH 002", "ROOM 006", "TOOL 005", "LIVE 005"],
+      "requirement": "Gia sư giao bài cho một học sinh đang hoạt động thuộc buổi của mình. Link riêng theo bài cho phép nộp ngoài phòng trong thời hạn đã chọn, mặc định 7 ngày và tối đa 30 ngày. Mỗi bài nhận một JPG, PNG hoặc PDF tối đa 10 MiB. Gia sư có thể đóng link. Cuối bước chốt tệp, hệ thống cấp biên nhận cho người nộp.",
+      "positive": "Với AI tắt, học sinh dùng điện thoại nộp trong hạn khi buổi Copilot còn nháp hoặc đã đóng. Tải lại khi link còn hiệu lực thấy cùng biên nhận. Hai yêu cầu đồng thời cho cùng lần tải, kể cả khi phản hồi đầu bị mất, chỉ chốt một bài và trả cùng biên nhận.",
+      "negative": "Từ chối tệp sai loại hoặc vượt 10 MiB, link sai hoặc đã đóng/hết hạn, giả mạo học sinh/buổi và chốt sau khi link bị thu hồi. Kiểm hồi quy LIVE 005 để công cụ phòng đã kết thúc vẫn từ chối ghi. Link hết hạn hướng dẫn xin link mới.",
+      "verification": "Tích hợp PostgreSQL và kho tệp. Trình duyệt trên điện thoại. Kiểm quyền giữa hai workspace."
+    },
+    {
+      "id": "WORK 001",
+      "title": "Việc cần làm theo bài nộp",
+      "priority": "P0",
+      "prd_id": "PILOT-02",
+      "baseline_ids": ["AUTH 002", "REV 001", "EVD 003"],
+      "requirement": "Trang chủ hiển thị Chờ nộp, Cần duyệt, Đã duyệt hoặc Đóng chưa nộp từ bài giao, biên nhận và Claim còn hiệu lực. Nguồn đổi đưa bài về Cần duyệt với lý do Cần duyệt lại. Hàng chờ bao gồm bài ngoài phòng, kể cả buổi nháp hoặc link đã đóng sau khi nộp. Mỗi mục mở đúng bài và hồ sơ.",
+      "positive": "Nộp bài trong buổi nháp thì mục xuất hiện ở hàng chờ. Đóng link sau khi nộp vẫn mở đúng bài và duyệt được. Duyệt hợp lệ chuyển trạng thái sang Đã duyệt, sửa nguồn đưa lại vào Cần duyệt với lý do và lối duyệt lại.",
+      "negative": "Link đã đóng mà chưa nộp không xuất hiện như bài chờ duyệt. Claim chờ duyệt, bị từ chối hoặc có nguồn mất hiệu lực không làm mục hiện Đã duyệt. Gia sư workspace khác bị từ chối khi đọc hàng chờ hoặc mở trực tiếp một mục.",
+      "verification": "Kiểm bảng trạng thái, quyền workspace và hành trình Trang chủ đến đúng bài trên trình duyệt."
+    },
+    {
+      "id": "REV 007",
+      "title": "Duyệt và duyệt lại đúng phiên bản",
+      "priority": "P0",
+      "prd_id": "PILOT-03",
+      "baseline_ids": ["EVD 002", "EVD 003", "REV 003", "REV 004", "REV 005"],
+      "requirement": "Gia sư duyệt đúng phiên bản bài đã xem và phiên bản Claim khi duyệt lại. Server kiểm workspace, học sinh, buổi và nguồn rồi ghi phản hồi, minh chứng, Claim và audit trong một transaction. Duyệt lại giữ cùng Claim và tạo revision mới. Giao nhầm sẽ đóng link cũ, giữ lịch sử và tạo link mới cho đúng em.",
+      "positive": "Hai hồ sơ trùng tên có ID khác nhau. Gia sư xem tệp gốc, duyệt và chỉ hồ sơ đúng em hiện nhận định. Khi nguồn thay đổi, gia sư có thể duyệt lại trên cùng Claim. Thử lại cùng yêu cầu sau mất phản hồi trả kết quả đã lưu và giữ đúng một revision mới.",
+      "negative": "Hai tab duyệt, nguồn hoặc Claim thay đổi sau khi xem, hoặc yêu cầu gán lại bài từ link cá nhân đều bị kiểm tra phía server. Phiên bản cũ trả xung đột và giữ bản nháp nhận xét để gia sư xem bản mới. Yêu cầu gán sang em khác bị từ chối. Lỗi giữa các bước ghi không để lại trạng thái duyệt một phần.",
+      "verification": "Kiểm transaction, cạnh tranh hai tab, phiên bản nguồn và trình duyệt từ tệp gốc đến hồ sơ."
+    },
+    {
+      "id": "PLAN 006",
+      "title": "Chuẩn bị buổi riêng từ đúng hồ sơ",
+      "priority": "P0",
+      "prd_id": "PILOT-04",
+      "baseline_ids": ["STU 005", "PLAN 003", "REV 006"],
+      "requirement": "Tạo buổi riêng với ID học sinh đích và các tham chiếu Claim đã chọn gồm ID và revision. Kiểm phạm vi và hiệu lực nguồn khi lưu. Nhận định hợp lệ từ bài ngoài phòng được chọn kể cả khi buổi nguồn còn nháp. Gia sư có thể soạn tay và đánh dấu hoạt động đã thực hiện khi dạy bằng công cụ gọi ngoài.",
+      "positive": "Từ hồ sơ em A, gia sư tạo buổi riêng gồm đúng A, gắn Claim đã duyệt của A từ bài ngoài phòng, rồi đánh dấu hoạt động đã thực hiện. Thao tác đánh dấu lặp chỉ ghi một lần sử dụng lại. Khi chưa có nguồn, gia sư vẫn tạo được kế hoạch thủ công.",
+      "negative": "Từ chối nguồn của em B, nguồn khác workspace, Claim chưa duyệt hoặc revision cũ. Khi nguồn đổi sau lúc tạo bản nháp, đánh dấu cần xem lại và yêu cầu xử lý nguồn trước khi tính một lần sử dụng lại. Từ chối thêm học sinh đã lưu trữ vào buổi mới.",
+      "verification": "Kiểm phạm vi và revision ở API. Demo hai buổi với hai học sinh trùng tên và AI tắt."
+    },
+    {
+      "id": "SHARE 001",
+      "title": "Bản xem trước để chia sẻ với phụ huynh",
+      "priority": "P1",
+      "prd_id": "PILOT-05",
+      "baseline_ids": ["AUTH 002", "STU 002", "REV 005"],
+      "requirement": "Khi tính năng được bật, gia sư xem trước bản tóm tắt của một em gồm nội dung đã học, điểm mạnh, phần cần củng cố và bước tiếp theo. Bản xem trước lấy nội dung đã duyệt và gia sư chủ động sao chép để chia sẻ qua kênh đang dùng. Yêu cầu xuất dữ liệu đi theo quy trình DATA 001.",
+      "positive": "Gia sư xem và sao chép bản tóm tắt của đúng một em với các nguồn đã duyệt còn hiệu lực. Bốn phần có ngữ cảnh đọc được và gia sư quyết định thời điểm chia sẻ.",
+      "negative": "Loại ghi chú riêng, nhận định chưa duyệt, dữ liệu em khác và URL ký bài gốc khỏi nội dung sao chép. Nguồn đổi hoặc bị thu hồi sau lúc mở bản xem trước phải được kiểm lại trước thao tác sao chép. Khi chưa đạt ca quyền, tính năng giữ tắt.",
+      "verification": "Kiểm đầu ra UI/API với hai học sinh cùng lớp và kiểm quyền trước khi bật cohort."
+    },
+    {
+      "id": "DATA 001",
+      "title": "Consent và yêu cầu dữ liệu",
+      "priority": "P0",
+      "prd_id": "PILOT-06",
+      "baseline_ids": ["AUTH 002", "AUTH 005", "AI 006", "OPS 002"],
+      "requirement": "Quyền AI tách khỏi quyền nộp bài và lưu người xác nhận, thời điểm, mục đích, phiên bản thông báo. Server kiểm consent khi bắt đầu và trước khi ghi hoặc duyệt kết quả AI. Quy trình pilot xác định nơi tiếp nhận, xác minh người yêu cầu, người xử lý, thời hạn, phạm vi xuất/xóa và cách xử lý bản sao lưu.",
+      "positive": "Từ chối hoặc thu hồi AI vẫn cho nộp, duyệt tay và soạn buổi sau. Với dữ liệu tổng hợp trên staging, người được giao trách nhiệm xác minh yêu cầu, xuất đúng hồ sơ, xử lý xóa và ghi biên nhận hoặc audit theo chính sách đã duyệt.",
+      "negative": "Thu hồi consent trong lúc AI đang chạy chặn ghi hoặc duyệt kết quả. Người yêu cầu chưa được xác minh và trợ giúp vận hành mặc định bị từ chối đọc nội dung học tập. Kiểm tra khả năng truy cập DB, tệp và quy trình xử lý bản sao theo chính sách sau xóa.",
+      "verification": "Kiểm server khi consent đổi và diễn tập quy trình dữ liệu trên staging, dùng hồ sơ tổng hợp."
+    },
+    {
+      "id": "OPS 006",
+      "title": "Nghiệm thu vận hành trước pilot",
+      "priority": "P0",
+      "prd_id": "PILOT-07",
+      "baseline_ids": ["AUTH 001", "AUTH 002", "OPS 001", "OPS 002", "OPS 003", "OPS 004"],
+      "requirement": "Dùng một commit xác định trên staging HTTPS với OAuth thật, kho tệp riêng và log theo request ID. Đo p95 dưới 500 ms cho API thường theo tải pilot đã ghi; đo upload, AI và media riêng. Kiểm quyền workspace, trình duyệt, điện thoại thật, bàn phím và khôi phục đồng bộ DB cùng tệp.",
+      "positive": "Ứng viên staging hoàn thành demo hai buổi với AI tắt, OAuth thật và thiết bị thật. Ghi kết quả API theo endpoint và tải, ca bàn phím, xác minh UI và ảnh trước/sau. Restore vào môi trường sạch mở được đúng phiên bản bài, minh chứng và báo cáo thời gian khôi phục.",
+      "negative": "Kiểm hai workspace, gián đoạn mạng, quyền tệp, và dependency lỗi. Log loại token, prompt và nội dung bài. Ứng viên thiếu bằng chứng quyền, thiết bị, OAuth thật, restore hoặc còn lỗi chặn luồng chính thì chưa qua cổng Pilot-1to1.",
+      "verification": "Real-HTTPS staging trên cùng SHA. Kiểm tải, trình duyệt, thiết bị thật, phục hồi và người xác minh UI."
+    }
+  ]
+}

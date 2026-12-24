@@ -692,6 +692,7 @@ export function classroomRouter(config: AppConfig) {
           where: { id: member.id },
           data: {
             displayName,
+            // This checkbox confirms participation in the room, not use of AI.
             consent: true,
             consentAt: member.consentAt ?? new Date(),
             state: safeNextState,
@@ -3468,6 +3469,15 @@ export function classroomRouter(config: AppConfig) {
           const currentSubmission = await tx.submission.findUniqueOrThrow({
             where: { id: submission.id },
           });
+          const assignment = await tx.assignmentIntake.findUnique({
+            where: { submissionId: currentSubmission.id }, select: { id: true },
+          });
+          if (assignment)
+            throw new SessionConflict(
+              "SESSION_STATE_INVALID",
+              "Hãy mở bài giao để xem tệp gốc và lưu nhận định",
+              { assignmentId: assignment.id },
+            );
           if (
             currentSubmission.sessionId !== submission.sessionId ||
             (expected !== null && currentSubmission.version !== expected)

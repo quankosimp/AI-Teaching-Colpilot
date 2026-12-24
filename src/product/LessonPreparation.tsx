@@ -1,12 +1,13 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
-  ArrowLeft, ArrowDown, ArrowUp, CalendarDays, CheckCircle2, ChevronDown, ClipboardPenLine,
+  AlertTriangle, ArrowLeft, ArrowDown, ArrowUp, CalendarDays, CheckCircle2, ChevronDown, ClipboardPenLine,
   Ellipsis, FileText, LockKeyhole, Pencil, Plus, Video,
 } from "lucide-react";
 import { api, ApiError } from "./onlineApi";
 import { Modal, Status, initials } from "./ui";
 import { LessonContentEditor } from "./LessonContentEditor";
 import { LessonMaterialDialog } from "./LessonMaterialDialog";
+import { AssignmentPanel } from "./AssignmentPanel";
 import { MaterialViewer } from "./MaterialViewer";
 import { AISuggestionReview } from "./presentation";
 import { statusLabel } from "./statusLabels";
@@ -53,8 +54,17 @@ export function LessonPreparation({ session, students, materials, history, prefe
   const [editingSuggestion, setEditingSuggestion] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [aiContent, setAiContent] = useState<{ id: string; text: string; kind: string; materialTitle: string } | null>(null);
+  const [aiMaterialId, setAiMaterialId] = useState("");
+  const [aiPrompt, setAiPrompt] = useState("");
+  const [aiBusy, setAiBusy] = useState(false);
+  const [aiError, setAiError] = useState("");
+  const completionKey = useRef(new Map<string, string>());
   const editable = editableLesson(session);
   const activities = session.Activity_sessionId_items;
+  const hasClaimSources = activities.some(activity => activity.sourceClaimRefs.length > 0);
+  const canRecordActivity = !session.groupId && session.status !== "live" && session.RoomMember_sessionId_items.length === 1 &&
+    session.RoomMember_sessionId_items[0].studentId === session.primaryStudentId;
   const pupils = lessonPupils(session, students);
   const title = lessonHeading(session, students);
   const member = session.RoomMember_sessionId_items.find(item => item.studentId === preferredStudentId)
@@ -64,6 +74,15 @@ export function LessonPreparation({ session, students, materials, history, prefe
   const file = selected ? materials.find(item => item.id === selected.materialId) : undefined;
   const minutes = activities.reduce((sum, item) => sum + (item.duration ?? 0), 0);
   const close = () => { if (!busy) setDialog(null); };
+
+  useEffect(() => {
+    if (!hasClaimSources) return;
+    const controller = new AbortController();
+    void api<{ session: LessonSession }>(`/sessions/${session.id}`, { signal: controller.signal })
+      .then(result => { if (!controller.signal.aborted) onUpdated(result.session); })
+      .catch(cause => { if (!controller.signal.aborted) setError(lessonError(cause)); });
+    return () => controller.abort();
+  }, [session.id, hasClaimSources, onUpdated]);
 
   useEffect(() => {
     if (dialog?.kind !== "view" || !file) return;
@@ -119,11 +138,48 @@ export function LessonPreparation({ session, students, materials, history, prefe
     }
   }
 
+  async function completeActivity(activityId: string) {
+    const requestId = `${activityId}:${session.version}`;
+    const key = completionKey.current.get(requestId) || crypto.randomUUID();
+    completionKey.current.set(requestId, key);
+    try {
+      const { session: updated } = await api<{ session: LessonSession }>(`/sessions/${session.id}/activities/${activityId}/complete`, {
+        method: "POST",
+        headers: { "Idempotency-Key": key },
+        body: JSON.stringify({ version: session.version }),
+      });
+      completionKey.current.delete(requestId);
+      onUpdated(updated, "Đã ghi nhận hoạt động đã thực hiện.");
+    } catch (cause) {
+      await refreshOnConflict(cause).catch(() => {});
+      throw cause;
+    }
+  }
+
   function run(action: () => Promise<void>) {
     if (busy) return;
     setBusy(true);
     setError("");
     void action().catch(error => setError(lessonError(error))).finally(() => setBusy(false));
+  }
+
+  async function generateAIContent(materialId: string, kind: "exam" | "exercise" | "lesson_plan") {
+    if (aiBusy) return;
+    setAiBusy(true);
+    setAiError("");
+    setAiContent(null);
+    try {
+      const material = materials.find(m => m.id === materialId);
+      const result = await api<{ result: { id: string; text: string; kind: string } }>(
+        "/sessions/" + session.id + "/ai/lesson-content",
+        { method: "POST", body: JSON.stringify({ materialId, kind, prompt: aiPrompt.trim() || undefined }) },
+      );
+      setAiContent({ ...result.result, materialTitle: material?.title ?? "" });
+    } catch (err) {
+      setAiError(lessonError(err));
+    } finally {
+      setAiBusy(false);
+    }
   }
 
   function move(index: number, offset: -1 | 1) {
@@ -159,6 +215,7 @@ export function LessonPreparation({ session, students, materials, history, prefe
       <button type="button" className="button secondary small" disabled={busy}
         onClick={() => run(() => patchLesson({ status: "scheduled" }, "Đã xác nhận lịch."))}>Xác nhận lịch</button>
     </div>}
+    <AssignmentPanel sessionId={session.id} students={pupils} onOpenStudent={onOpenStudent} />
     <div className="lesson-layout">
       <section className="card lesson-content" aria-label="Nội dung buổi học">
         <div className="lesson-panel-heading">
@@ -168,7 +225,8 @@ export function LessonPreparation({ session, students, materials, history, prefe
         {activities.length ? <ul className="lesson-items">
           {activities.map((activity, index) => {
             const material = materials.find(item => item.id === activity.materialId);
-            return <li key={activity.id}>
+            const completed = session.completedActivityIds?.includes(activity.id);
+            return <li key={activity.id} data-activity-id={activity.id}>
               <div className="lesson-item">
                 <span className="lesson-item-icon" aria-hidden="true">{activity.materialId ? <FileText size={18} /> : <ClipboardPenLine size={18} />}</span>
                 <div className="lesson-item-copy">
@@ -177,7 +235,12 @@ export function LessonPreparation({ session, students, materials, history, prefe
                     ? material ? [material.kind === "PDF" ? "PDF" : "Tài liệu", material.subject].filter(Boolean).join(" · ") : "Tài liệu đã gắn"
                     : activity.description || (activity.teacherNotes ? "Ghi chú cho gia sư" : "Nội dung học sinh xem")}
                     {activity.duration != null && " · " + activity.duration + " phút"}</small>
-                  {activity.isSourceStale && <small role="status">Nguồn đã thay đổi. Cần kiểm tra lại.</small>}
+                  {activity.sourceClaimRefs.length > 0 && <small>
+                    Nhận định đã chọn · Phiên bản {activity.sourceClaimRefs.map(ref => ref.revision).join(", ")}
+                  </small>}
+                  {activity.isSourceStale && <small className="lesson-stale-source" role="status">
+                    <AlertTriangle size={14} aria-hidden="true" /> Nguồn đã thay đổi. Cần kiểm tra lại.
+                  </small>}
                 </div>
                 <div className="lesson-item-actions">
                   <button type="button" className="button ghost small" aria-label={"Xem " + activity.title} onClick={() => setDialog({ kind: "view", id: activity.id })}>Xem</button>
@@ -186,6 +249,12 @@ export function LessonPreparation({ session, students, materials, history, prefe
                     onClick={() => setExpandedItem(expandedItem === activity.id ? "" : activity.id)}><Ellipsis size={17} /></button>}
                 </div>
               </div>
+              {canRecordActivity && <div className="lesson-item-completion">
+                {completed ? <Status tone="green">Đã thực hiện</Status> : <button type="button" className="button secondary small"
+                  disabled={busy || activity.isSourceStale} onClick={() => run(() => completeActivity(activity.id))}>
+                  Đánh dấu đã thực hiện
+                </button>}
+              </div>}
               {expandedItem === activity.id && <div className="lesson-item-extra">
                 <div className="lesson-item-extra-body">
                   {editable && <div className="lesson-actions">
@@ -244,7 +313,72 @@ export function LessonPreparation({ session, students, materials, history, prefe
           <button type="button" className="button ghost small" onClick={() => setDialog({ kind: "title" })}>Chủ đề buổi học</button>
           <button type="button" className="button ghost small" onClick={() => setDialog({ kind: "intro" })}>Lời mở đầu cho học sinh</button>
         </div>
-        <button type="button" className="button secondary small" disabled={busy || !member || member.consent === false}
+        {/* AI material-based content generation */}
+        {materials.length > 0 && <div className="lesson-ai-prep">
+          <p className="lesson-ai-prep__label"><strong>AI soạn từ tài liệu</strong> — chọn tài liệu để tạo đề, bài tập hoặc giáo án</p>
+          <select
+            className="lesson-ai-prep__select"
+            value={aiMaterialId}
+            onChange={e => { setAiMaterialId(e.target.value); setAiContent(null); setAiError(""); }}
+          >
+            <option value="">— Chọn tài liệu —</option>
+            {materials.map(m => <option key={m.id} value={m.id}>{m.title}{m.subject ? ` · ${m.subject}` : ""}{m.grade ? ` · ${m.grade}` : ""}</option>)}
+          </select>
+          <textarea
+            className="lesson-ai-prep__prompt"
+            placeholder="Lưu ý thêm cho AI (tùy chọn)"
+            value={aiPrompt}
+            maxLength={500}
+            rows={2}
+            onChange={e => setAiPrompt(e.target.value)}
+            disabled={aiBusy}
+          />
+          <div className="lesson-actions">
+            <button type="button" className="button secondary small" disabled={aiBusy || !aiMaterialId}
+              onClick={() => void generateAIContent(aiMaterialId, "exam")}>
+              {aiBusy ? "Đang soạn…" : "✦ Tạo đề"}
+            </button>
+            <button type="button" className="button secondary small" disabled={aiBusy || !aiMaterialId}
+              onClick={() => void generateAIContent(aiMaterialId, "exercise")}>
+              {aiBusy ? "Đang soạn…" : "✦ Tạo bài tập"}
+            </button>
+            <button type="button" className="button secondary small" disabled={aiBusy || !aiMaterialId}
+              onClick={() => void generateAIContent(aiMaterialId, "lesson_plan")}>
+              {aiBusy ? "Đang soạn…" : "✦ Soạn giáo án"}
+            </button>
+          </div>
+          {aiError && <p role="alert" className="lesson-error">{aiError}</p>}
+          {aiContent && <div className="lesson-ai-prep__result">
+            <div className="lesson-ai-prep__result-head">
+              <span className="lesson-ai-prep__result-label">
+                {aiContent.kind === "exam" ? "Đề bài" : aiContent.kind === "exercise" ? "Bài tập" : "Giáo án"}
+                {aiContent.materialTitle ? ` · ${aiContent.materialTitle}` : ""}
+              </span>
+              <button type="button" className="button ghost small"
+                onClick={() => void navigator.clipboard.writeText(aiContent.text)}>Sao chép</button>
+              <button type="button" className="button primary small" disabled={busy}
+                onClick={() => {
+                  const kindMap: Record<string, LessonActivity["type"]> = {
+                    exam: "KiemTra", exercise: "LuyenTap", lesson_plan: "LyThuyet",
+                  };
+                  const title = aiContent.kind === "exam" ? "Đề bài (AI soạn)"
+                    : aiContent.kind === "exercise" ? "Bài tập (AI soạn)" : "Giáo án (AI soạn)";
+                  const snap = aiContent;
+                  run(async () => {
+                    await saveActivities([...activities, {
+                      ...blankActivity,
+                      title,
+                      type: kindMap[snap.kind] ?? "LuyenTap",
+                      description: snap.text,
+                    }], "Đã thêm nội dung AI vào buổi.");
+                    setAiContent(null);
+                  });
+                }}>Thêm vào buổi</button>
+            </div>
+            <pre className="lesson-ai-prep__result-text">{aiContent.text}</pre>
+          </div>}
+        </div>}
+        <button type="button" className="button secondary small" disabled={busy || member?.aiConsent !== "granted"}
           onClick={() => run(async () => {
             const result = await api<{ suggestion: Suggestion }>("/sessions/" + session.id + "/ai/plan-suggestions", {
               method: "POST", body: JSON.stringify({ studentId: member?.studentId }),
@@ -252,7 +386,7 @@ export function LessonPreparation({ session, students, materials, history, prefe
             setSuggestion(result.suggestion);
             setEditingSuggestion(false);
           })}>Đề xuất hoạt động từ lịch sử đã duyệt</button>
-        {member?.consent === false && <p className="muted">Gợi ý từ hồ sơ cần sự đồng ý của học sinh.</p>}
+        {member && member.aiConsent !== "granted" && <p className="muted">AI đang tắt cho học sinh này. Bạn vẫn có thể thêm hoạt động thủ công.</p>}
         {suggestion && <AISuggestionReview text={suggestion.text} busy={busy} onEdit={() => setEditingSuggestion(true)}
           onDismiss={() => run(async () => {
             await api("/ai-requests/" + suggestion.id, { method: "PATCH", body: JSON.stringify({ status: "ignored" }) });

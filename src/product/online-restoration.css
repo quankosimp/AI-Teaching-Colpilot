@@ -2097,6 +2097,7 @@ body.dark .online-restored .calendar-event-pill--draft {
 .online-restored .journey-next-row p { margin: 4px 0 0; font-size: 12.5px; }
 .online-restored .journey-next-live { border-bottom: 1px solid var(--restore-line); padding-bottom: 14px; margin-bottom: 6px; }
 .online-restored .journey-next-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.online-restored .journey-next .section-head { flex-wrap: wrap; }
 .online-restored .journey-ai-draft { margin-top: 14px; border: 1px solid var(--restore-line); border-left: 3px solid var(--restore-brand); border-radius: 12px; padding: 14px 16px; background: var(--restore-soft); }
 .online-restored .journey-ai-draft-head { display: flex; align-items: center; gap: 7px; font-size: 12px; font-weight: 700; letter-spacing: .02em; color: var(--restore-brand); text-transform: uppercase; }
 .online-restored .journey-ai-draft p { margin: 10px 0 10px; font-size: 13px; line-height: 1.6; color: var(--restore-ink); white-space: pre-wrap; }

@@ -37,6 +37,7 @@ type Props = {
   activityId?: string;
   students?: { id: string; name: string }[];
   onSaved?: (annotation: SavedAnnotation) => void;
+  onAskAI?: (text: string) => void;
 };
 
 export function MaterialViewer({
@@ -52,6 +53,7 @@ export function MaterialViewer({
   activityId,
   students = [],
   onSaved,
+  onAskAI,
 }: Props) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const frame = useRef<HTMLDivElement>(null);
@@ -72,6 +74,13 @@ export function MaterialViewer({
   const [saveError, setSaveError] = useState("");
   const [renderedPage, setRenderedPage] = useState(0);
   const readOnly = !sessionId || !activityId || !onSaved;
+  const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number; selectedText: string } | null>(null);
+  useEffect(() => {
+    if (!ctxMenu) return;
+    const dismiss = () => setCtxMenu(null);
+    document.addEventListener("mousedown", dismiss);
+    return () => document.removeEventListener("mousedown", dismiss);
+  }, [ctxMenu]);
   useEffect(() => {
     if (controlledPage !== undefined) {
       const target = Math.max(1, Math.min(pages || 1, controlledPage + 1));
@@ -211,7 +220,15 @@ export function MaterialViewer({
     )
     .map((item) => ({ ...item, page: item.page + 1 }));
   return (
-    <div ref={frame}>
+    <div
+      ref={frame}
+      onContextMenu={onAskAI ? (e) => {
+        e.preventDefault();
+        const sel = window.getSelection();
+        const selectedText = sel?.toString().trim() || "";
+        setCtxMenu({ x: e.clientX, y: e.clientY, selectedText });
+      } : undefined}
+    >
       <div className="row-actions">
         <strong>{title}</strong>
         <button
@@ -366,6 +383,34 @@ export function MaterialViewer({
         <Modal title="Chú thích" onClose={() => setOpened("")}>
           <p>{visible.find((item) => item.id === opened)?.text}</p>
         </Modal>
+      )}
+      {ctxMenu && onAskAI && (
+        <div
+          className="context-menu"
+          style={{ left: ctxMenu.x, top: ctxMenu.y }}
+          onMouseDown={(e) => e.stopPropagation()}
+        >
+          {ctxMenu.selectedText && (
+            <button
+              className="context-menu-item"
+              onClick={() => {
+                onAskAI(ctxMenu.selectedText);
+                setCtxMenu(null);
+              }}
+            >
+              ✦ Hỏi AI: &ldquo;{ctxMenu.selectedText.length > 35 ? ctxMenu.selectedText.slice(0, 35) + "…" : ctxMenu.selectedText}&rdquo;
+            </button>
+          )}
+          <button
+            className="context-menu-item"
+            onClick={() => {
+              onAskAI(`Đề bài: ${title}, trang ${page}/${pages}`);
+              setCtxMenu(null);
+            }}
+          >
+            ✦ Hỏi AI về đề bài trang {page}
+          </button>
+        </div>
       )}
     </div>
   );

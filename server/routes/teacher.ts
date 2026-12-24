@@ -1,5 +1,7 @@
 import { lockSession, SessionConflict } from "../sessionLock.js";
 import { lessonMaterialActivity } from "../lessonMaterials.js";
+import { aiConsentState } from "../aiConsent.js";
+import { seedDemoMaterials } from "../demoSeed.js";
 import { Router } from "express";
 import { z } from "zod";
 import { Prisma } from "@prisma/client";
@@ -7,6 +9,8 @@ import {
   ActivityInput,
   AnnotationInput,
   ClassroomStatePatch,
+  CompleteActivityInput,
+  IndividualNextSessionInput,
   LessonMaterialRef,
   SessionCreate,
   StudentInput,
@@ -60,36 +64,91 @@ const safeId = z.uuid();
 type SessionDetails = Prisma.SessionGetPayload<{
   include: { Activity_sessionId_items: true; RoomMember_sessionId_items: true };
 }>;
+type PlanClaimRef = z.infer<typeof ClaimRef>;
+type PlanClaim = { id: string; studentId: string; revision: number; evidenceIds: string[] };
+const planClaimRefs = z.array(ClaimRef.extend({ claimId: safeId }));
+const sessionDetails = {
+  Activity_sessionId_items: { orderBy: { order: "asc" } },
+  RoomMember_sessionId_items: true,
+} as const;
+
+function hasCurrentPlanSources(
+  refs: PlanClaimRef[],
+  evidenceIds: string[],
+  eligibleClaims: PlanClaim[],
+  studentIds: readonly string[],
+) {
+  const selected = refs.flatMap((ref) => eligibleClaims.filter(
+    (claim) => claim.id === ref.claimId && claim.revision === ref.revision &&
+      studentIds.includes(claim.studentId) &&
+      claim.evidenceIds.some((id) => evidenceIds.includes(id)),
+  ));
+  return selected.length === refs.length && evidenceIds.every(
+    (id) => selected.some((claim) => claim.evidenceIds.includes(id)),
+  );
+}
+
+async function lockPlanSources(
+  tx: Prisma.TransactionClient,
+  refs: PlanClaimRef[],
+  actor: TeacherActor,
+  targetSessionId?: string,
+) {
+  const where = {
+    id: { in: refs.map((ref) => ref.claimId) },
+    sessionIdRef: {
+      teacherId: actor.id,
+      teacherIdRef: { workspaceId: actor.workspaceId },
+    },
+  };
+  const sources = refs.length ? await tx.claim.findMany({
+    where,
+    select: { sessionId: true },
+  }) : [];
+  const ids = new Set(sources.map((claim) => claim.sessionId));
+  if (targetSessionId) ids.add(targetSessionId);
+  for (const id of [...ids].sort()) await lockSession(tx, id);
+  return refs.length ? tx.claim.findMany({ where }) : [];
+}
+
 async function markStale(sessions: SessionDetails[], teacherId: string) {
   const activities = sessions.flatMap(
     (session) => session.Activity_sessionId_items,
   );
   const claimIds = activities.flatMap((activity) => {
-    const result = z.array(ClaimRef).safeParse(activity.sourceClaimRefs);
-    return result.success
-      ? result.data
-          .map((ref) => ref.claimId)
-          .filter((id) => safeId.safeParse(id).success)
-      : [];
+    const result = planClaimRefs.safeParse(activity.sourceClaimRefs);
+    return result.success ? result.data.map((ref) => ref.claimId) : [];
   });
   const evidenceIds = activities.flatMap((activity) =>
     activity.sourceEvidenceIds.filter((id) => safeId.safeParse(id).success),
   );
-  const [claims, evidence] = await Promise.all([
+  const studentIds = [...new Set(sessions.flatMap((session) =>
+    session.RoomMember_sessionId_items.map((item) => item.studentId)))];
+  const [claims, evidence, students] = await Promise.all([
     db.claim.findMany({
       where: { id: { in: claimIds }, sessionIdRef: { teacherId } },
-      select: { id: true, status: true, revision: true },
+      select: { id: true, status: true, revision: true, studentId: true, sessionId: true, evidenceIds: true },
     }),
     db.evidence.findMany({
       where: { id: { in: evidenceIds }, sessionIdRef: { teacherId } },
       select: { id: true, status: true },
     }),
+    db.student.findMany({
+      where: { teacherId, id: { in: studentIds } },
+      select: { id: true, aiConsentAt: true, aiConsentRevokedAt: true },
+    }),
   ]);
+  const eligible = await filterEligibleApprovedClaims(claims, teacherId);
+  const consent = new Map(students.map((student) => [student.id, aiConsentState(student)]));
   return sessions.map((session) => ({
     ...session,
+    RoomMember_sessionId_items: session.RoomMember_sessionId_items.map((member) => ({
+      ...member,
+      aiConsent: consent.get(member.studentId) ?? "unset",
+    })),
     Activity_sessionId_items: session.Activity_sessionId_items.map(
       (activity) => {
-        const refs = z.array(ClaimRef).safeParse(activity.sourceClaimRefs);
+        const refs = planClaimRefs.safeParse(activity.sourceClaimRefs);
         return {
           ...activity,
           isSourceStale:
@@ -100,19 +159,19 @@ async function markStale(sessions: SessionDetails[], teacherId: string) {
                   (item) => item.id === id && item.status === "active",
                 ),
             ) ||
-            refs.data.some(
-              (ref) =>
-                !claims.some(
-                  (claim) =>
-                    claim.id === ref.claimId &&
-                    claim.status === "approved" &&
-                    claim.revision === ref.revision,
-                ),
-            ),
+            (refs.data.length > 0 && !hasCurrentPlanSources(
+              refs.data, activity.sourceEvidenceIds, eligible,
+              session.RoomMember_sessionId_items.map((member) => member.studentId),
+            )),
         };
       },
     ),
   }));
+}
+
+async function sessionPlan(id: string, teacherId: string) {
+  const session = await db.session.findUniqueOrThrow({ where: { id }, include: sessionDetails });
+  return (await markStale([session], teacherId))[0];
 }
 const studentCreate = StudentInput.extend({
   initials: z.string().min(1).max(6).optional(),
@@ -121,16 +180,77 @@ const studentCreate = StudentInput.extend({
 export function teacherRouter(config: AppConfig) {
   const r = Router();
   r.use(requireTeacher(config));
+  r.post(
+    "/demo-seed",
+    asyncRoute(async (_req, res) => {
+      if (config.mode !== "local_mock" && config.mode !== "test") {
+        return fail(res, 404, "NOT_FOUND", "Không khả dụng ngoài môi trường demo");
+      }
+      const materials = await seedDemoMaterials(res.locals.actor.id);
+      return res.json({ ok: true, materialsCount: materials.size });
+    }),
+  );
   r.get(
     "/students",
-    asyncRoute(async (_req, res) =>
-      res.json({
-        students: await db.student.findMany({
-          where: { teacherId: res.locals.actor.id },
+    asyncRoute(async (req, res) => {
+      const rawStatus =
+        typeof req.query.status === "string" ? req.query.status.trim() : "";
+      const status: "active" | "archived" | undefined =
+        rawStatus === "active" || rawStatus === "archived"
+          ? rawStatus
+          : undefined;
+      const grade =
+        typeof req.query.grade === "string" ? req.query.grade.trim() : "";
+      const subject =
+        typeof req.query.subject === "string" ? req.query.subject.trim() : "";
+      const q = typeof req.query.q === "string" ? req.query.q.trim() : "";
+      const hasLimit =
+        typeof req.query.limit === "string" && req.query.limit.trim() !== "";
+      const limit = hasLimit
+        ? Math.min(100, Math.max(1, Number(req.query.limit) || 20))
+        : undefined;
+      const offset =
+        typeof req.query.offset === "string"
+          ? Math.max(0, Number(req.query.offset) || 0)
+          : 0;
+
+      const where = {
+        teacherId: res.locals.actor.id,
+        ...(status ? { status } : {}),
+        ...(grade
+          ? { grade: { contains: grade, mode: "insensitive" as const } }
+          : {}),
+        ...(subject
+          ? { subject: { contains: subject, mode: "insensitive" as const } }
+          : {}),
+        ...(q
+          ? {
+              OR: [
+                { name: { contains: q, mode: "insensitive" as const } },
+                { grade: { contains: q, mode: "insensitive" as const } },
+                { subject: { contains: q, mode: "insensitive" as const } },
+                { goal: { contains: q, mode: "insensitive" as const } },
+              ],
+            }
+          : {}),
+      };
+
+      const [students, total] = await Promise.all([
+        db.student.findMany({
+          where,
           orderBy: { createdAt: "asc" },
+          ...(limit !== undefined ? { take: limit, skip: offset } : {}),
         }),
-      }),
-    ),
+        db.student.count({ where }),
+      ]);
+
+      return res.json({
+        students,
+        total,
+        limit: limit ?? total,
+        offset: limit !== undefined ? offset : 0,
+      });
+    }),
   );
   r.post(
     "/students",
@@ -385,16 +505,95 @@ export function teacherRouter(config: AppConfig) {
         return fail(res, 400, "VALIDATION_ERROR", "ID không hợp lệ");
       const session = await ownedSession(req.params.id, res.locals.actor, res);
       if (!session) return;
-      const full = await db.session.findUniqueOrThrow({
-        where: { id: session.id },
-        include: {
-          Activity_sessionId_items: { orderBy: { order: "asc" } },
-          RoomMember_sessionId_items: true,
-        },
+      return res.json({ session: await sessionPlan(session.id, res.locals.actor.id) });
+    }),
+  );
+  r.post(
+    "/students/:id/next-session",
+    asyncRoute(async (req, res) => {
+      const input = IndividualNextSessionInput.safeParse(req.body);
+      if (!safeId.safeParse(req.params.id).success || !input.success)
+        return fail(res, 400, "VALIDATION_ERROR", "Thông tin buổi riêng hoặc nhận định không hợp lệ");
+      const actor = res.locals.actor as TeacherActor;
+      const student = await ownedStudent(req.params.id, actor, res);
+      if (!student) return;
+      const { title, content, claimRefs } = input.data;
+      const result = await createOnce(req, res, `/students/${student.id}/next-session`, async (tx) => {
+        const claims = await lockPlanSources(tx, claimRefs, actor);
+        // Serialize the active-student check with archival.
+        await tx.$queryRaw`SELECT id FROM "Student" WHERE id = ${student.id}::uuid FOR UPDATE`;
+        const currentStudent = await tx.student.findFirst({
+          where: { id: student.id, teacherId: actor.id, teacherIdRef: { workspaceId: actor.workspaceId }, status: "active" },
+        });
+        if (!currentStudent)
+          throw new SessionConflict("PERMISSION_DENIED", "Học sinh đã lưu trữ hoặc không thuộc quyền quản lý");
+        const eligible = await filterEligibleApprovedClaims(
+          claims.filter((claim) => claim.studentId === currentStudent.id), actor.id, tx,
+        );
+        const selected = claimRefs.map((ref) => eligible.find(
+          (claim) => claim.id === ref.claimId && claim.revision === ref.revision,
+        ));
+        if (selected.some((claim) => !claim))
+          throw new SessionConflict("VERSION_CONFLICT", "Nhận định đã thay đổi hoặc không còn sử dụng được");
+
+        const sourceSessions = [...new Set(claims.map(({ sessionId }) => sessionId))];
+        if (sourceSessions.length && await tx.roomMember.count({
+          where: { studentId: student.id, sessionId: { in: sourceSessions } },
+        }) !== sourceSessions.length)
+          throw new SessionConflict("PERMISSION_DENIED", "Nhận định không thuộc buổi học của học sinh");
+        const observations = await tx.evidence.findMany({
+          where: {
+            id: { in: claims.flatMap((claim) => claim.evidenceIds) },
+            status: "active", isObservation: true,
+            kind: { not: "GoiYGiangDay" }, sourceType: { not: "ai_suggestion" },
+          },
+          select: { id: true },
+        });
+        const observationIds = new Set(observations.map(({ id }) => id));
+        const activities: Prisma.ActivityCreateWithoutSessionIdRefInput[] = selected.flatMap((claim, order) => claim ? [{
+          order,
+          title: `Hoạt động củng cố ${order + 1}`,
+          description: "Luyện tập tiếp nối nhận định đã duyệt.",
+          teacherNotes: claim.text,
+          duration: 20,
+          type: "LuyenTap",
+          sourceEvidenceIds: claim.evidenceIds.filter((id) => observationIds.has(id)),
+          sourceClaimRefs: [{ claimId: claim.id, revision: claim.revision }],
+        }] : []);
+        if (content) activities.push({
+          order: activities.length, title: "Hoạt động soạn tay", description: content,
+          type: "LuyenTap", sourceEvidenceIds: [], sourceClaimRefs: [],
+        });
+        const session = await tx.session.create({
+          data: {
+            teacherId: actor.id,
+            primaryStudentId: currentStudent.id,
+            title: title ?? `Buổi riêng · ${currentStudent.name}`,
+            goal: currentStudent.goal,
+            sharedGoal: "",
+            date: new Date(Date.now() + 7 * 86_400_000).toISOString().slice(0, 10),
+            time: "18:00",
+            duration: 60,
+            status: "draft",
+            tools: { board: true, upload: true, check: true, chat: true },
+            completedActivityIds: [],
+            dismissedSuggestionIds: [],
+            RoomMember_sessionId_items: { create: { studentId: currentStudent.id } },
+            Activity_sessionId_items: { create: activities },
+          },
+        });
+        await tx.auditLog.create({
+          data: {
+            workspaceId: actor.workspaceId, actorId: actor.id, actorRole: "teacher",
+            action: "session.next_created", targetType: "session", targetId: session.id,
+            sessionId: session.id, requestId: res.locals.requestId,
+            metadata: { studentId: currentStudent.id, claimRefs, nextStatus: "draft" },
+          },
+        });
+        return session.id;
       });
-      return res.json({
-        session: (await markStale([full], res.locals.actor.id))[0],
-      });
+      if (!result) return;
+      return res.status(201).json({ session: await sessionPlan(result.resourceId, actor.id) });
     }),
   );
   r.post(
@@ -928,6 +1127,70 @@ export function teacherRouter(config: AppConfig) {
         },
       });
       return res.status(201).json({ session: (await markStale([updated], teacherId))[0] });
+    }),
+  );
+  r.post(
+    "/sessions/:id/activities/:activityId/complete",
+    asyncRoute(async (req, res) => {
+      const { id, activityId } = req.params;
+      const parsed = CompleteActivityInput.safeParse(req.body);
+      if (!safeId.safeParse(id).success || !safeId.safeParse(activityId).success || !parsed.success)
+        return fail(res, 400, "VALIDATION_ERROR", "Hoạt động hoặc phiên bản buổi học không hợp lệ");
+      const actor = res.locals.actor as TeacherActor;
+      const session = await ownedSession(id, actor, res);
+      if (!session) return;
+      const activity = await db.activity.findFirst({ where: { id: activityId, sessionId: id } });
+      if (!activity)
+        return fail(res, 404, "NOT_FOUND", "Không tìm thấy hoạt động trong buổi học");
+      const result = await createOnce(req, res, `/sessions/${id}/activities/${activityId}/complete`, async (tx) => {
+        const refs = planClaimRefs.safeParse(activity.sourceClaimRefs);
+        const claims = await lockPlanSources(tx, refs.success ? refs.data : [], actor, id);
+        const current = await tx.session.findUniqueOrThrow({
+          where: { id },
+          include: { teacherIdRef: { select: { workspaceId: true } }, RoomMember_sessionId_items: true },
+        });
+        const members = current.RoomMember_sessionId_items;
+        if (current.teacherId !== actor.id || current.teacherIdRef.workspaceId !== actor.workspaceId)
+          throw new SessionConflict("PERMISSION_DENIED", "Không có quyền cập nhật buổi học");
+        if (current.status === "live" || current.groupId || members.length !== 1 ||
+          members[0].studentId !== current.primaryStudentId)
+          throw new SessionConflict("SESSION_STATE_INVALID", "Chỉ có thể đánh dấu hoạt động của buổi riêng ngoài phòng");
+        if (current.completedActivityIds.includes(activityId)) return id;
+        if (current.version !== parsed.data.version)
+          throw new SessionConflict("VERSION_CONFLICT", "Buổi học vừa thay đổi. Hãy tải lại kế hoạch.", undefined, current.version);
+        const fresh = await tx.activity.findFirst({ where: { id: activityId, sessionId: id } });
+        if (!fresh)
+          throw new SessionConflict("VERSION_CONFLICT", "Hoạt động không còn trong buổi học");
+        const eligible = await filterEligibleApprovedClaims(claims, actor.id, tx);
+        if (!refs.success || !hasCurrentPlanSources(
+          refs.data, fresh.sourceEvidenceIds, eligible, [current.primaryStudentId],
+        ))
+          throw new SessionConflict("VERSION_CONFLICT", "Nguồn của hoạt động đã thay đổi. Hãy xem lại nguồn trước khi đánh dấu.", {
+            reason: "source_changed",
+          }, current.version);
+        await tx.session.update({
+          where: { id },
+          data: { completedActivityIds: { push: activityId }, version: { increment: 1 } },
+        });
+        const completionAudit = {
+          workspaceId: actor.workspaceId,
+          action: "activity.completed",
+          targetType: "activity",
+          targetId: activityId,
+          sessionId: id,
+        };
+        if (!await tx.auditLog.findFirst({ where: completionAudit, select: { id: true } }))
+          await tx.auditLog.create({
+            data: {
+              ...completionAudit,
+              actorId: actor.id, actorRole: "teacher", requestId: res.locals.requestId,
+              metadata: { studentId: current.primaryStudentId, claimRefs: refs.data },
+            },
+          });
+        return id;
+      });
+      if (!result) return;
+      return res.json({ session: await sessionPlan(result.resourceId, actor.id) });
     }),
   );
   r.put(

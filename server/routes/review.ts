@@ -1,4 +1,5 @@
 import { resolveCurrentSourceVersion } from "../sourceVersion.js";
+import { saveClaimRevision } from "../claimRevision.js";
 export { resolveCurrentSourceVersion } from "../sourceVersion.js";
 import { publicSubmission } from "../submissionProjection.js";
 import { lockSession, SessionConflict } from "../sessionLock.js";
@@ -434,22 +435,15 @@ export function reviewRouter(config: AppConfig) {
           where: {
             sessionIdRef: { teacherId: res.locals.actor.id },
             evidenceIds: { has: evidence.id },
-            status: "approved",
+            OR: [
+              { status: "approved" },
+              { AssignmentIntake: { isNot: null } },
+            ],
           },
         });
         const reopenedSessionIds = new Set<string>();
         for (const cl of dependentClaims) {
-          await tx.claimRevision.create({
-            data: {
-              claimId: cl.id,
-              revision: cl.revision,
-              text: cl.text,
-              evidenceIds: cl.evidenceIds,
-              status: "pending",
-              actorId: res.locals.actor.id,
-              reason: reasonCode,
-            },
-          });
+          await saveClaimRevision(tx, cl, res.locals.actor.id, reasonCode);
           await tx.claim.update({
             where: { id: cl.id },
             data: {
@@ -655,6 +649,15 @@ export function reviewRouter(config: AppConfig) {
           const freshSubmission = await tx.submission.findUniqueOrThrow({
             where: { id: submission.id },
           });
+          const assignment = await tx.assignmentIntake.findUnique({
+            where: { submissionId: freshSubmission.id }, select: { id: true },
+          });
+          if (assignment)
+            throw new SessionConflict(
+              "SESSION_STATE_INVALID",
+              "Bài nộp qua link cá nhân giữ nguyên học sinh và buổi học đã giao",
+              { assignmentId: assignment.id },
+            );
           if (
             freshSubmission.version !== submission.version ||
             freshSubmission.sessionId !== submission.sessionId
@@ -1194,6 +1197,15 @@ export function reviewRouter(config: AppConfig) {
         const currentClaim = await tx.claim.findUniqueOrThrow({
           where: { id: claim.id },
         });
+        const assignment = await tx.assignmentIntake.findUnique({
+          where: { claimId: claim.id }, select: { id: true },
+        });
+        if (assignment)
+          throw new SessionConflict(
+            "SESSION_STATE_INVALID",
+            "Hãy duyệt nhận định này từ bài giao để xác nhận phiên bản bài nộp",
+            { assignmentId: assignment.id },
+          );
         if (currentClaim.revision !== cmd.revision) return null;
         if (cmd.action === "approve" || cmd.action === "edit") {
           if (cmd.evidenceIds.some((id) => !safeId.safeParse(id).success))
@@ -1205,6 +1217,23 @@ export function reviewRouter(config: AppConfig) {
             where: { id: { in: cmd.evidenceIds } },
             include: { sessionIdRef: { select: { teacherId: true } } },
           });
+          const submissionIds = evidenceRows
+            .filter((row) => row.sessionId === claim.sessionId && row.studentId === claim.studentId &&
+              row.sourceType === "submission")
+            .flatMap((row) => [row.submissionId, row.sourceId])
+            .filter((id): id is string => id != null && safeId.safeParse(id).success);
+          if (submissionIds.length) {
+            const linked = await tx.assignmentIntake.findFirst({
+              where: { submissionId: { in: submissionIds }, sessionId: claim.sessionId, studentId: claim.studentId },
+              select: { id: true },
+            });
+            if (linked)
+              throw new SessionConflict(
+                "SESSION_STATE_INVALID",
+                "Hãy duyệt bài nộp từ bài giao để lưu nhận định của học sinh",
+                { assignmentId: linked.id },
+              );
+          }
           const evidenceForApproval: EvidenceForApproval[] = [];
           for (const row of evidenceRows) {
             const sourceTypeParsed = z

@@ -7,6 +7,7 @@ export const db = new PrismaClient();
 export type AppConfig = {
   mode: "local_mock" | "test" | "production" | "staging";
   origin: string;
+  allowedOrigins: string[];
   jwtSecret: Uint8Array;
   googleClientId?: string;
   googleClientSecret?: string;
@@ -30,9 +31,20 @@ export function loadConfig(): AppConfig {
   const secret = process.env.JWT_SECRET;
   if (!secret || secret.length < 32)
     throw new Error("JWT_SECRET must contain at least 32 characters");
-  const origin = process.env.APP_ORIGIN;
-  if (!origin) throw new Error("APP_ORIGIN is required");
-  const url = new URL(origin);
+  const rawOrigins = process.env.APP_ORIGIN;
+  if (!rawOrigins) throw new Error("APP_ORIGIN is required");
+  // APP_ORIGIN có thể chứa nhiều origin cách nhau bằng dấu phẩy; origin đầu tiên là chính.
+  const extra = [process.env.VERCEL_URL, process.env.VERCEL_PROJECT_PRODUCTION_URL]
+    .filter((v): v is string => !!v)
+    .map((v) => `https://${v}`);
+  const allowedOrigins = [
+    ...new Set(
+      [...rawOrigins.split(",").map((v) => v.trim()).filter(Boolean), ...extra].map(
+        (v) => new URL(v).origin,
+      ),
+    ),
+  ];
+  const url = new URL(rawOrigins.split(",")[0].trim());
   if (
     (mode === "staging" || mode === "production") &&
     url.protocol !== "https:"
@@ -41,6 +53,7 @@ export function loadConfig(): AppConfig {
   return {
     mode,
     origin: url.origin,
+    allowedOrigins,
     jwtSecret: new TextEncoder().encode(secret),
     googleClientId: process.env.GOOGLE_CLIENT_ID,
     googleClientSecret: process.env.GOOGLE_CLIENT_SECRET,
@@ -95,7 +108,7 @@ export function originGuard(config: AppConfig) {
   return (req: Request, res: Response, next: NextFunction) => {
     if (
       ["POST", "PUT", "PATCH", "DELETE"].includes(req.method) &&
-      req.get("origin") !== config.origin
+      !config.allowedOrigins.includes(req.get("origin") ?? "")
     )
       return fail(res, 403, "PERMISSION_DENIED", "Origin không hợp lệ");
     next();

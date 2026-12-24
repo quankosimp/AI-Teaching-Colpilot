@@ -13,8 +13,11 @@ test("lesson content persists optional timings and source page; student receives
   // This suite must never target the user's working database.
   const database = new URL(process.env.DATABASE_URL!);
   assert.equal(database.hostname, "127.0.0.1");
-  assert.equal(database.port, "55433");
-  assert.equal(database.pathname, "/copilot_lesson_20261106");
+  assert.ok(
+    (database.port === "55432" && database.pathname === "/copilot_test" && process.env.APP_MODE === "test") ||
+    (database.port === "55433" && database.pathname === "/copilot_lesson_20261106"),
+    "Lesson integration must use a disposable test database",
+  );
   const config = loadConfig();
   const server = createApp(config).listen(0, "127.0.0.1");
   await once(server, "listening");

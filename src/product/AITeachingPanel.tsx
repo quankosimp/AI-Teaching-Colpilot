@@ -1,14 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import type { AISuggestionItem, AISuggestionResponse, AIClaimsDraftResponse, TeachingRequestMode } from "../../contracts/ai";
+import type { AISuggestionItem, AISuggestionResponse, AIClaimsDraftResponse } from "../../contracts/ai";
 
 type Request = <T>(path: string, init?: RequestInit) => Promise<T>;
-const modeNames: Record<TeachingRequestMode, string> = {
-  explain: "Giải thích lại", leading_question: "Câu hỏi gợi mở",
-  example: "Ví dụ tương tự", difficulty: "Điều chỉnh độ khó",
-};
-const statusNames = { ready: "Chờ giáo viên xem", used: "Đã sử dụng", ignored: "Đã bỏ qua", reported: "Đã báo chưa phù hợp", error: "Có lỗi" };
 
-// Reuse a request key after network failure, until the actual command changes.
 function useCommandKey() {
   const receipt = useRef({ signature: "", key: "" });
   const key = (body: unknown) => {
@@ -19,92 +13,120 @@ function useCommandKey() {
   return [key, () => { receipt.current.signature = ""; }] as const;
 }
 function message(error: unknown) {
-  return error instanceof Error ? error.message : "Không thể lấy gợi ý. Có thể tiếp tục ghi chú thủ công.";
+  return error instanceof Error ? error.message : "Không thể xử lý. Thử lại hoặc tiếp tục dạy.";
 }
 
-export function AITeachingPanel({ sessionId, studentId, activityId, active, request, reload }: {
-  sessionId: string; studentId: string; activityId: string | null; active: boolean; request: Request; reload: () => Promise<unknown>;
+const QUICK_PROMPTS = ["Câu hỏi dẫn dắt", "Giải thích khác", "Ví dụ tương tự", "Điều chỉnh độ khó"];
+
+export function AITeachingPanel({ sessionId, studentId, activityId, active, request, reload, injectedText }: {
+  sessionId: string; studentId: string; activityId: string | null; active: boolean; request: Request; reload: () => Promise<unknown>; injectedText?: string;
 }) {
-  const [mode, setMode] = useState<TeachingRequestMode>("explain");
   const [prompt, setPrompt] = useState("");
   const [items, setItems] = useState<AISuggestionItem[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [result, setResult] = useState("");
-  const [load, setLoad] = useState(0);
+  const [loadSeq, setLoadSeq] = useState(0);
   const mounted = useRef(true);
+  const messagesEnd = useRef<HTMLDivElement>(null);
+  const prevInjected = useRef("");
   const [commandKey, completeCommand] = useCommandKey();
+
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+
+  // Load history
   useEffect(() => {
     let current = true;
     void request<{ suggestions: AISuggestionItem[] }>(`/sessions/${sessionId}/ai/suggestions`)
-      .then(data => { if (current) setItems(data.suggestions.filter(item => item.studentId === studentId && item.activityId === activityId)); })
-      .catch(error => { if (current) setError(message(error)); });
+      .then(data => { if (current) setItems(data.suggestions.filter(item => item.studentId === studentId && item.activityId === activityId).slice().sort((a, b) => a.createdAt.localeCompare(b.createdAt))); })
+      .catch(err => { if (current) setError(message(err)); });
     return () => { current = false; };
-  }, [sessionId, studentId, activityId, request, load]);
-  const generate = async () => {
-    if (!activityId || busy) return;
-    const body = { studentId, activityId, kind: mode, prompt };
-    setBusy(true); setError(""); setResult("");
+  }, [sessionId, studentId, activityId, request, loadSeq]);
+
+  // Pre-fill from right-click injection
+  useEffect(() => {
+    if (injectedText && injectedText !== prevInjected.current) {
+      prevInjected.current = injectedText;
+      setPrompt(injectedText);
+    }
+  }, [injectedText]);
+
+  // Auto-scroll to bottom on new messages
+  useEffect(() => { messagesEnd.current?.scrollIntoView({ behavior: "smooth" }); }, [items.length, busy]);
+
+  const ask = async (text: string) => {
+    if (!text.trim() || !activityId || busy) return;
+    const body = { studentId, activityId, kind: "explain" as const, prompt: text };
+    setBusy(true); setError("");
     try {
       const data = await request<AISuggestionResponse>(`/sessions/${sessionId}/ai/suggestions`, {
         method: "POST", headers: { "Idempotency-Key": commandKey(body) }, body: JSON.stringify(body),
       });
       if (mounted.current) {
-        setItems(old => [data.suggestion, ...old.filter(item => item.id !== data.suggestion.id)]);
+        setItems(old => [...old.filter(item => item.id !== data.suggestion.id), data.suggestion]);
         completeCommand();
       }
-    } catch (error) { if (mounted.current) setError(message(error)); }
+    } catch (err) { if (mounted.current) setError(message(err)); }
     finally { if (mounted.current) setBusy(false); }
   };
-  const update = async (item: AISuggestionItem, status: "used" | "ignored" | "reported", editedText: string, saveAsEvidence: boolean) => {
-    setBusy(true); setError("");
-    try {
-      await request(`/ai-requests/${item.id}`, { method: "PATCH", body: JSON.stringify({ status, editedText, saveAsEvidence }) });
-      if (mounted.current) {
-        setItems(old => old.map(row => row.id === item.id ? { ...row, status, editedText } : row));
-        setResult(saveAsEvidence ? "Đã lưu gợi ý hỗ trợ giảng dạy. Đây không phải quan sát năng lực học sinh." : statusNames[status]);
-      }
-      await reload();
-    } catch (error) { if (mounted.current) setError(message(error)); }
-    finally { if (mounted.current) setBusy(false); }
-  };
-  return <section className="ai-panel" aria-label="Copilot hỗ trợ giảng dạy">
+
+  const history = items;
+
+  return <section className="ai-panel ai-chatbot" aria-label="AI Hỏi đáp giảng dạy">
     <div className="ai-panel__head">
-      <h3>Copilot giảng dạy</h3>
+      <h3>AI Hỏi đáp</h3>
       <span className="ai-panel__badge">AI Copilot</span>
     </div>
-    <p className="ai-panel__desc">Gợi ý dành riêng cho giáo viên. Giáo viên kiểm tra nội dung trước khi dùng.</p>
-    <form className="ai-panel__form" onSubmit={event => { event.preventDefault(); void generate(); }}>
-      <label>Cách hỗ trợ<select value={mode} onChange={event => setMode(event.target.value as TeachingRequestMode)} disabled={busy}>
-        {Object.entries(modeNames).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-      </select></label>
-      <label>Lưu ý cho Copilot<textarea placeholder="Nhập tình huống hoặc yêu cầu gợi ý…" value={prompt} maxLength={4000} onChange={event => setPrompt(event.target.value)} disabled={busy} /></label>
-      <button className="button primary small" disabled={busy || !active || !studentId || !activityId}>{busy ? "Đang xử lý…" : "Lấy gợi ý"}</button>
+
+    <div className="ai-chatbot__messages" aria-live="polite">
+      {history.length === 0 && !busy && (
+        <p className="ai-panel__desc">Hỏi AI về đề bài hoặc học sinh. Chuột phải vùng đề để gửi câu hỏi nhanh.</p>
+      )}
+      {history.map(item => (
+        <div key={item.id} className="ai-chatbot__turn">
+          <div className="ai-chatbot__q">
+            <small>Giáo viên</small>
+            <p>{item.prompt}</p>
+          </div>
+          <div className="ai-chatbot__a">
+            <small>✦ AI · {item.provider === "mock" ? "mô phỏng" : item.provider}</small>
+            <p>{item.editedText || item.responseText}</p>
+          </div>
+        </div>
+      ))}
+      {busy && (
+        <div className="ai-chatbot__loading">
+          <span className="ai-chatbot__dot" /><span className="ai-chatbot__dot" /><span className="ai-chatbot__dot" />
+        </div>
+      )}
+      {error && (
+        <div role="alert" className="ai-panel__error">
+          <p>{error}</p>
+          <button className="button ghost small" onClick={() => setLoadSeq(n => n + 1)}>Tải lại</button>
+        </div>
+      )}
+      <div ref={messagesEnd} />
+    </div>
+
+    <div className="ai-chatbot__quick">
+      {QUICK_PROMPTS.map(p => (
+        <button key={p} className="ai-chatbot__chip" disabled={busy || !active || !activityId} onClick={() => ask(p)}>{p}</button>
+      ))}
+    </div>
+
+    <form className="ai-chatbot__compose" onSubmit={event => { event.preventDefault(); const q = prompt.trim(); if (q) { void ask(q); setPrompt(""); } }}>
+      <input
+        aria-label="Hỏi AI về đề hoặc học sinh"
+        placeholder={!active ? "Khả dụng khi buổi đang diễn ra" : !activityId ? "Chọn hoạt động trước" : "Hỏi AI…"}
+        value={prompt}
+        maxLength={4000}
+        onChange={event => setPrompt(event.target.value)}
+        disabled={busy || !active || !activityId}
+      />
+      <button type="submit" className="button primary small" disabled={busy || !active || !activityId || !prompt.trim()}>
+        {busy ? "…" : "Gửi"}
+      </button>
     </form>
-    {!activityId && <p className="muted">Chọn hoạt động để lấy gợi ý phù hợp.</p>}
-    {!active && <p className="muted">Gợi ý trong lớp khả dụng khi buổi học đang chuẩn bị hoặc diễn ra.</p>}
-    {busy && <p role="status">Đang xử lý yêu cầu. Nội dung đang soạn được giữ lại.</p>}
-    {error && <div role="alert" className="ai-panel__error"><p>{error}</p><div className="presentation-actions"><button className="button ghost small" disabled={busy || !active || !activityId} onClick={() => void generate()}>Thử lại gợi ý</button><button className="button ghost small" onClick={() => setLoad(value => value + 1)}>Tải lại lịch sử</button></div></div>}
-    {result && <p role="status" className="ai-panel__status">{result}</p>}
-    {items.slice(0, 5).map(item => <Suggestion key={item.id} item={item} busy={busy} update={update} />)}
   </section>;
-}
-function Suggestion({ item, busy, update }: { item: AISuggestionItem; busy: boolean; update: (item: AISuggestionItem, status: "used" | "ignored" | "reported", text: string, save: boolean) => Promise<void> }) {
-  const [text, setText] = useState(item.editedText || item.responseText);
-  const [save, setSave] = useState(false);
-  return <article className="presentation-suggestion" aria-label="Gợi ý Copilot">
-    <p className="presentation-suggestion__meta"><strong>{item.provider === "mock" ? "Giả lập local" : item.provider === "openai" ? "OpenAI" : "Gemini"}</strong> · {statusNames[item.status]}</p>
-    {item.status === "ready" ? <>
-      <label>Nội dung gợi ý có thể chỉnh sửa<textarea value={text} maxLength={4000} onChange={event => setText(event.target.value)} disabled={busy} /></label>
-      <label className="checkbox-line"><input type="checkbox" checked={save} onChange={event => setSave(event.target.checked)} disabled={busy} /> Lưu làm gợi ý giảng dạy</label>
-      <div className="presentation-actions">
-        <button className="button primary small" disabled={busy || !text.trim()} onClick={() => void update(item, "used", text, save)}>Đã sử dụng</button>
-        <button className="button ghost small" disabled={busy} onClick={() => void update(item, "ignored", text, false)}>Bỏ qua</button>
-        <button className="button ghost small" disabled={busy} onClick={() => void update(item, "reported", text, false)}>Báo chưa phù hợp</button>
-      </div>
-    </> : <p>{item.editedText || item.responseText}</p>}
-  </article>;
 }
 
 export function AIClaimDraftPanel({ sessionId, studentId, request, reload }: {

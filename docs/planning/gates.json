@@ -53,6 +53,33 @@
       "verdict": "Scoped review PASS; local tests passed; real provider blocked",
       "evidence": "evidence/g34-integrated-af70f23.json",
       "scope": "Local mock/contract/provider-boundary and UI workflow milestone only; excludes real provider, real-device behavior and full SRS acceptance"
+    },
+    "Pilot-1to1": {
+      "state": "planned",
+      "scope": "Tutor-first Toán 8–9 invitation pilot for recurring 1:1 tutoring with outside video calling and manual review",
+      "srs": "docs/SRS_AI_Teaching_Copilot_Pilot_1to1_v0.2.docx",
+      "prd": "docs/PRD_AI_Teaching_Copilot_Pilot_1to1_v0.1.md",
+      "traceability": "docs/planning/srs-traceability.csv",
+      "requiredSrs": [
+        "INTAKE 001",
+        "WORK 001",
+        "REV 007",
+        "PLAN 006",
+        "DATA 001",
+        "OPS 006"
+      ],
+      "optionalSrs": [
+        "SHARE 001"
+      ],
+      "candidate": null,
+      "evidence": [],
+      "approvers": [
+        "PO",
+        "QA",
+        "Tech Lead/Ops",
+        "Data owner"
+      ],
+      "reason": "Scope approved. Real-data invitations require a staging SHA with the two-lesson flow with AI off, evidence for required and scoped RTM rows, workspace isolation, real Google OAuth and devices, UI verification, a data-rights drill, and joint DB/object restore. G5 retains the legacy integrated-classroom scope."
     }
   }
 }

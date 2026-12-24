@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { AlertCircle, Check, ChevronLeft, Pencil, Plus, Sparkles, Users } from "lucide-react";
 import { api } from "../onlineApi";
 import { AttendanceDialog } from "../Classes";
+import { AssignmentPanel } from "../AssignmentPanel";
 import { Av, CIco, dayLabel, errText } from "./ui";
 import { AiConsentControl, type AiConsentState } from "./AiConsent";
 import "../classes.css";
@@ -25,10 +26,11 @@ const asKind = (k: string | null): Kind | null => (k === "review" || k === "good
 const hhmm = (iso: string | null) => (iso ? new Date(iso).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" }) : "");
 
 /** Màn Sau buổi: AI soạn nháp từ những gì đã có trong buổi, gia sư quyết định từng dòng. */
-export function AfterClass({ sessionId, onBack, onOpenGrading }: {
+export function AfterClass({ sessionId, onBack, onOpenGrading, onOpenStudent }: {
   sessionId: string;
   onBack: () => void;
   onOpenGrading: (sessionId: string) => void;
+  onOpenStudent: (studentId: string) => void;
 }) {
   const [data, setData] = useState<AfterData | null>(null);
   const [error, setError] = useState("");
@@ -149,6 +151,7 @@ export function AfterClass({ sessionId, onBack, onOpenGrading }: {
       <div className="cls-min"><h1 className="cls-one">Sau buổi · {s.groupName || s.title}</h1><p className="cls-muted cls-one">{dayLabel(s.date)} · {hhmm(s.startedAt) || s.time}{s.endedAt ? ` đến ${hhmm(s.endedAt)}` : ""} · {s.title}</p></div>
     </div>
     {error && <p className="cls-alert" role="alert"><AlertCircle size={16} />{error}</p>}
+    <AssignmentPanel sessionId={sessionId} students={data.students.map(student => ({ id: student.studentId, name: student.name }))} onOpenStudent={onOpenStudent} />
 
     <div className="cls-step"><span className={`cls-k${s.attendanceConfirmedAt ? " is-done" : ""}`}>{s.attendanceConfirmedAt ? <Check size={12} strokeWidth={3} /> : "1"}</span><h3>Điểm danh</h3><span className="cls-count">{s.attendanceConfirmedAt ? "đã xác nhận" : "máy đã điền theo giờ vào lớp"}</span></div>
     <section className="cls-card cls-attrow2"><span className="cls-ico cls-ico--acc"><Users size={16} /></span>

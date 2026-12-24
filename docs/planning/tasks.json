@@ -1027,6 +1027,162 @@
         "docs/planning/evidence/g2-integrated-55c05e1.json"
       ],
       "local_gate": "Local frontend wiring accepted at55c05e1 after browser execution and independent bounded review; G3/G4/global acceptance separate"
+    },
+    {
+      "id": "S2-01",
+      "owner": "PRODUCT",
+      "title": "Giao và nộp bài ngoài phòng",
+      "status": "in_review",
+      "srs_ids": [
+        "INTAKE 001"
+      ],
+      "gate": "Pilot-1to1",
+      "depends_on": [],
+      "acceptance": "Tái kiểm nộp ngoài phòng và khóa hết hạn, thu hồi, retry, gửi đồng thời.",
+      "commit": "",
+      "evidence": [
+        "docs/planning/sprint-2-delivery.md"
+      ]
+    },
+    {
+      "id": "S2-02",
+      "owner": "PRODUCT",
+      "title": "Việc cần làm theo bài nộp",
+      "status": "in_review",
+      "srs_ids": [
+        "WORK 001"
+      ],
+      "gate": "Pilot-1to1",
+      "depends_on": [
+        "S2-01"
+      ],
+      "acceptance": "Trang chủ hiển thị trạng thái bài nộp, lý do cần duyệt lại và mở đúng bài.",
+      "commit": "",
+      "evidence": [
+        "docs/planning/sprint-2-delivery.md"
+      ]
+    },
+    {
+      "id": "S2-03",
+      "owner": "PRODUCT",
+      "title": "Duyệt và duyệt lại đúng phiên bản",
+      "status": "in_review",
+      "srs_ids": [
+        "REV 007"
+      ],
+      "gate": "Pilot-1to1",
+      "depends_on": [
+        "S2-01",
+        "S2-02"
+      ],
+      "acceptance": "Duyệt theo phiên bản, cập nhật cùng Claim khi duyệt lại và khóa gán nhầm.",
+      "commit": "",
+      "evidence": [
+        "docs/planning/sprint-2-delivery.md"
+      ]
+    },
+    {
+      "id": "S2-04",
+      "owner": "PRODUCT",
+      "title": "Chuẩn bị buổi riêng từ đúng hồ sơ",
+      "status": "in_review",
+      "srs_ids": [
+        "PLAN 006"
+      ],
+      "gate": "Pilot-1to1",
+      "depends_on": [
+        "S2-03"
+      ],
+      "acceptance": "Tạo buổi riêng đúng em, gắn nguồn hiện hành và ghi một lần thực hiện.",
+      "commit": "",
+      "evidence": [
+        "docs/planning/sprint-2-delivery.md"
+      ]
+    },
+    {
+      "id": "S2-07",
+      "owner": "PRODUCT",
+      "title": "Bản xem trước để chia sẻ với phụ huynh",
+      "status": "planned",
+      "srs_ids": [
+        "SHARE 001"
+      ],
+      "gate": "Pilot-1to1",
+      "depends_on": [
+        "S2-03",
+        "S2-05"
+      ],
+      "acceptance": "Bản xem trước theo em, bật theo cohort sau kiểm quyền.",
+      "commit": "",
+      "evidence": []
+    },
+    {
+      "id": "S2-05",
+      "owner": "PRODUCT",
+      "title": "Consent và yêu cầu dữ liệu",
+      "status": "planned",
+      "srs_ids": [
+        "DATA 001"
+      ],
+      "gate": "Pilot-1to1",
+      "depends_on": [
+        "S2-01"
+      ],
+      "acceptance": "Diễn tập consent và quyền dữ liệu với hồ sơ tổng hợp.",
+      "commit": "",
+      "evidence": []
+    },
+    {
+      "id": "S2-06",
+      "owner": "PRODUCT",
+      "title": "Nghiệm thu vận hành trước pilot",
+      "status": "planned",
+      "srs_ids": [
+        "OPS 006"
+      ],
+      "gate": "Pilot-1to1",
+      "depends_on": [
+        "S2-04",
+        "S2-05",
+        "S2-QA"
+      ],
+      "acceptance": "Kiểm SHA staging, OAuth/HTTPS thật, thiết bị, tải và phục hồi DB cùng tệp.",
+      "commit": "",
+      "evidence": []
+    },
+    {
+      "id": "S2-UI",
+      "owner": "UI",
+      "title": "Thiết kế và xác minh luồng pilot",
+      "status": "in_review",
+      "srs_ids": [],
+      "gate": "Pilot-1to1",
+      "depends_on": [],
+      "acceptance": "Có trạng thái lỗi/lưu/phiên bản, dùng được bằng bàn phím, ảnh trước/sau và người xác minh.",
+      "commit": "",
+      "evidence": [
+        "docs/planning/sprint-2-delivery.md"
+      ]
+    },
+    {
+      "id": "S2-QA",
+      "owner": "QA",
+      "title": "Demo hai buổi và gói bằng chứng pilot",
+      "status": "in_review",
+      "srs_ids": [],
+      "gate": "Pilot-1to1",
+      "depends_on": [
+        "S2-01",
+        "S2-02",
+        "S2-03",
+        "S2-04",
+        "S2-UI"
+      ],
+      "acceptance": "Demo hai buổi, kiểm các ca bắt buộc trên phiên bản xác định và ghi kết quả theo môi trường.",
+      "commit": "",
+      "evidence": [
+        "docs/planning/sprint-2-delivery.md"
+      ]
     }
   ],
   "active_executors": {
