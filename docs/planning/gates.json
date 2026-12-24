@@ -55,7 +55,7 @@
       "scope": "Local mock/contract/provider-boundary and UI workflow milestone only; excludes real provider, real-device behavior and full SRS acceptance"
     },
     "Pilot-1to1": {
-      "state": "planned",
+      "state": "blocked",
       "scope": "Tutor-first Toán 8–9 invitation pilot for recurring 1:1 tutoring with outside video calling and manual review",
       "srs": "docs/SRS_AI_Teaching_Copilot_Pilot_1to1_v0.2.docx",
       "prd": "docs/PRD_AI_Teaching_Copilot_Pilot_1to1_v0.1.md",
@@ -79,7 +79,12 @@
         "Tech Lead/Ops",
         "Data owner"
       ],
-      "reason": "Scope approved. Real-data invitations require a staging SHA with the two-lesson flow with AI off, evidence for required and scoped RTM rows, workspace isolation, real Google OAuth and devices, UI verification, a data-rights drill, and joint DB/object restore. G5 retains the legacy integrated-classroom scope."
+      "reason": "Local synthetic rehearsal verified. Real-data invitations still require a public HTTPS staging host, actual Google OAuth, tutor and physical-device UAT, and the data owner's approved rights and backup procedure.",
+      "localRehearsal": {
+        "status": "verified-local-synthetic",
+        "candidate": "0ed2dcbc51298e41a81215f741328502b3456ff6",
+        "evidence": "docs/planning/evidence/sprint-3-local/summary.json"
+      }
     }
   }
 }

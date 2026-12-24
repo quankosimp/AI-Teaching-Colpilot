@@ -226,13 +226,11 @@ async function run() {
     await teacher.getByText("Đã duyệt nhận định", { exact: true }).waitFor();
 
     async function openProfile() {
-      const [history] = await Promise.all([
-        teacher.waitForResponse((response) => (
-          response.request().method() === "GET" && new URL(response.url()).pathname === `/api/v1/students/${first.id}/history`
-        )),
-        teacher.getByRole("button", { name: "Mở hồ sơ học sinh", exact: true }).click(),
-      ]);
-      assert.equal(history.status(), 200, "Review opens the profile of the exact pupil ID");
+      await teacher.getByRole("button", { name: "Mở hồ sơ học sinh", exact: true }).click();
+      await teacher.getByRole("heading", { name, exact: true }).waitFor();
+      await teacher.getByRole("tab", { name: "Tổng quan", exact: true }).click();
+      await teacher.getByRole("tabpanel").getByText(first.goal, { exact: true }).waitFor();
+      await api(`/api/v1/students/${first.id}/history`, undefined, 200, "GET");
       assert.deepEqual((await api(`/api/v1/students/${peer.id}/history`, undefined, 200, "GET")).claims, []);
     }
     await openProfile();

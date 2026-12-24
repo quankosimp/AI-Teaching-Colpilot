@@ -1,0 +1,80 @@
+{
+  "candidate": "0ed2dcbc51298e41a81215f741328502b3456ff6",
+  "scope": "isolated loopback HTTPS, synthetic data, AI disabled for the browser flow, no outbound OAuth provider exchange",
+  "staging": {
+    "restricted": "https://localhost:18443",
+    "fixture": "https://localhost:18444",
+    "restoredFixture": "https://localhost:18445",
+    "mockOnRestrictedStatus": 404,
+    "anonymousStorageStatus": 403,
+    "googleRedirectPreflight": "passed with placeholder credentials, no Google navigation",
+    "dependencyOutage": {
+      "throttledService": "MinIO paused on the isolated secure profile",
+      "statusWhilePaused": 503,
+      "concurrentResponseTimesMs": [
+        3056,
+        3021,
+        3019
+      ],
+      "databaseReadyWhileStorageUnavailable": true,
+      "statusAfterRecovery": 200,
+      "responseAfterRecoveryMs": 42
+    }
+  },
+  "twoSessionBrowser": {
+    "result": "pass",
+    "viewport": "desktop and Pixel 7 emulation",
+    "sameNamePupils": true,
+    "lostSubmissionResponseRecovered": true,
+    "versionConflictRetainedDraft": true,
+    "staleClaimFlagged": true,
+    "reuseAuditCount": 1,
+    "reuseAuditMatchesPupilAndRevision": true
+  },
+  "data": {
+    "httpsExportMatchesPupilAndOriginalFile": true,
+    "otherWorkspaceAndSameNamePeerRejected": true,
+    "isolatedSyntheticDeletionDrillPassed": true,
+    "previousBackupResurrectedFixtureBeforeReplay": true,
+    "deletionReplayRemovedDbAndObjects": true
+  },
+  "restore": {
+    "objectCount": 18,
+    "matchedChecksumsAndContentTypes": true,
+    "appReopenedOriginalAfterRestore": true,
+    "transferElapsedSeconds": 1,
+    "appReadyAndVerifiedElapsedSeconds": 8,
+    "candidate": "0ed2dcbc51298e41a81215f741328502b3456ff6"
+  },
+  "localRequestTiming": {
+    "profile": "eight concurrent local clients, two isolated seeded tutors, synthetic data, 240 successful measured requests",
+    "result": {
+      "/students": {
+        "samples": 80,
+        "p95Ms": 14.09
+      },
+      "/sessions": {
+        "samples": 80,
+        "p95Ms": 26.04
+      },
+      "/work-queue": {
+        "samples": 80,
+        "p95Ms": 18.22
+      }
+    }
+  },
+  "defaultNodeSuite": {
+    "passed": 47,
+    "failed": 0,
+    "skipped": 72
+  },
+  "targetedGoogleOAuthWithProviderStubs": {
+    "passed": 3,
+    "failed": 0
+  },
+  "targetedDataRightsDrill": {
+    "passed": 1,
+    "failed": 0
+  },
+  "pilotGate": "blocked pending public staging, actual OAuth, tutor/device sign-off, and approved data-rights procedure"
+}
