@@ -16,6 +16,28 @@ import { reviewRouter } from "./routes/review.js";
 import { studentDataRouter } from "./routes/studentData.js";
 import { teacherRouter } from "./routes/teacher.js";
 
+const readinessDeadlineMs = 3_000;
+
+function boundedProbe<T>(check: () => PromiseLike<T>) {
+  let inFlight: Promise<T> | undefined;
+  return () => {
+    if (inFlight) return inFlight;
+
+    let timer: NodeJS.Timeout;
+    const work = Promise.resolve().then(check).finally(() => {
+      clearTimeout(timer);
+      inFlight = undefined;
+    });
+    const deadline = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error("Dependency probe timed out")), readinessDeadlineMs);
+      timer.unref();
+    });
+    // Reuse the timed result until the underlying SDK operation has settled.
+    inFlight = Promise.race([work, deadline]);
+    return inFlight;
+  };
+}
+
 export function createApp(config?: AppConfig) {
   const app = express();
   app.disable("x-powered-by");
@@ -25,22 +47,21 @@ export function createApp(config?: AppConfig) {
   );
   if (config) {
     let realtimeReady = false;
+    const checkDatabase = boundedProbe(() => db.$queryRaw`SELECT 1`);
+    const checkStorage = boundedProbe(async () => {
+      const { client, bucket } = storage();
+      if (!(await client.bucketExists(bucket))) throw new Error("Bucket unavailable");
+    });
+    const checkRealtime = boundedProbe(() => db.sessionEventOutbox.count({
+      where: { publishedAt: null, publicationAttempts: { gt: 0 } },
+    }));
     app.use(express.json({ limit: "1mb" }));
     app.use(cookieParser(Buffer.from(config.jwtSecret).toString("base64")));
     app.use("/api/v1", originGuard(config));
     app.get("/api/v1/health", async (_req, res) => {
-      const [database, objectStorage, realtimeFailures] =
-        await Promise.allSettled([
-          db.$queryRaw`SELECT 1`,
-          (async () => {
-            const { client, bucket } = storage();
-            if (!(await client.bucketExists(bucket)))
-              throw new Error("Bucket unavailable");
-          })(),
-          db.sessionEventOutbox.count({
-            where: { publishedAt: null, publicationAttempts: { gt: 0 } },
-          }),
-        ]);
+      const [database, objectStorage, realtimeFailures] = await Promise.allSettled([
+        checkDatabase(), checkStorage(), checkRealtime(),
+      ]);
       const ready =
         database.status === "fulfilled" && objectStorage.status === "fulfilled";
       res.status(ready ? 200 : 503).json({
