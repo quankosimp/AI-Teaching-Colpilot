@@ -2,7 +2,8 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { api, ApiError } from "./onlineApi";
 import { Modal, Status } from "./ui";
 import { errText } from "./classHome/ui";
-import { assignmentStateLabel, assignmentStateTone, type Assignment } from "./assignmentReview";
+import { assignmentStateLabel, assignmentStateTone, supportLevels, type Assignment, type Support } from "./assignmentReview";
+import { statusLabel } from "./statusLabels";
 import "./assignment-intake.css";
 
 type Original = { readUrl: string; version: number; fileName: string; mimeType: string };
@@ -23,6 +24,8 @@ export function AssignmentReview({ assignmentId, expectedStudentId, studentLabel
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
   const [text, setText] = useState("");
+  // Chưa chọn thì theo mức đã lưu ở lần duyệt trước.
+  const [pickedSupport, setPickedSupport] = useState<Support | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [conflict, setConflict] = useState(false);
@@ -32,6 +35,7 @@ export function AssignmentReview({ assignmentId, expectedStudentId, studentLabel
   const [ownApproval, setOwnApproval] = useState(false);
   const submission = assignment?.submission;
   const reviewed = assignment?.state === "reviewed";
+  const support = pickedSupport ?? submission?.support ?? "ChuaRo";
   const canApprove = assignment?.state === "needs_review" && !!submission && source?.version === submission.version;
 
   useEffect(() => {
@@ -91,6 +95,7 @@ export function AssignmentReview({ assignmentId, expectedStudentId, studentLabel
     setError("");
     const body = JSON.stringify({
       text: text.trim(),
+      support,
       submissionVersion: source.version,
       claimRevision: assignment.claimRevision ?? undefined,
     });
@@ -105,6 +110,7 @@ export function AssignmentReview({ assignmentId, expectedStudentId, studentLabel
       setAssignment(result.assignment);
       setOwnApproval(true);
       setText("");
+      setPickedSupport(null);
       onChanged(result.assignment);
     } catch (cause) {
       if (cause instanceof ApiError && cause.failure.code === "VERSION_CONFLICT") setConflict(true);
@@ -155,9 +161,15 @@ export function AssignmentReview({ assignmentId, expectedStudentId, studentLabel
         {submission?.finalFeedback && <div className="assignment-feedback">
           <strong>{reviewed ? "Nhận định đã duyệt" : "Nhận định lần trước"}</strong>
           <p>{submission.finalFeedback}</p>
+          {submission.support && <p className="muted">Mức hỗ trợ · {statusLabel(submission.support)}</p>}
         </div>}
         {assignment.state === "needs_review" && <label>Nhận định có minh chứng
           <textarea required rows={4} maxLength={4000} value={text} disabled={busy} onChange={event => setText(event.target.value)} />
+        </label>}
+        {assignment.state === "needs_review" && <label>Mức hỗ trợ khi làm bài
+          <select value={support} disabled={busy} onChange={event => setPickedSupport(event.target.value as Support)}>
+            {supportLevels.map(level => <option key={level} value={level}>{statusLabel(level)}</option>)}
+          </select>
         </label>}
         {assignment.state !== "needs_review" && text && <label>Nhận định có minh chứng
           <textarea rows={4} readOnly value={text} />

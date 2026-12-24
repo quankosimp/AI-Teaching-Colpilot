@@ -534,7 +534,7 @@ export function assignmentIntakeRouter(config: AppConfig) {
     const parsed = AssignmentReviewInput.safeParse(req.body);
     if (!parsed.success)
       return fail(res, 400, "VALIDATION_ERROR", "Cần nhận định và phiên bản bài nộp đã xem");
-    const { text, support, submissionVersion, claimRevision } = parsed.data;
+    const { text, submissionVersion, claimRevision } = parsed.data;
     const actor = res.locals.actor as TeacherActor;
     const assignment = await findOwnedAssignment(req.params.id, actor, res);
     if (!assignment) return;
@@ -562,6 +562,7 @@ export function assignmentIntakeRouter(config: AppConfig) {
       const [work] = await assignmentWork([current], actor.id, tx);
       if (work.state === "reviewed")
         throw new SessionConflict("VERSION_CONFLICT", "Bài này đã có nhận định được lưu trong hồ sơ");
+      const support = parsed.data.support ?? submission.support ?? "ChuaRo";
 
       const updated = await tx.submission.update({
         where: { id: submission.id },

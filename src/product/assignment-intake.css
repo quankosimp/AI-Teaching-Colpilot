@@ -58,7 +58,8 @@
   .assignment-work .assignment-row { grid-template-columns: minmax(0, 1fr); }
   .assignment-work .assignment-row button { justify-self: start; }
   .assignment-work .cls-btn, .assignment-review .button, .next-individual-form .button { min-height: 44px; }
-  .assignment-review textarea, .next-individual-form input, .next-individual-form textarea { font-size: 16px; }
+  .assignment-review select { min-height: 44px; }
+  .assignment-review textarea, .assignment-review select, .next-individual-form input, .next-individual-form textarea { font-size: 16px; }
 }
 @media (max-width: 450px) {
   .assignment-review-actions { display: grid; grid-template-columns: minmax(0, 1fr); }

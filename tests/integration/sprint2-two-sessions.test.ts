@@ -466,3 +466,68 @@ test("T-PLAN-006-NEG: plans reject wrong pupil, workspace, stale revision and st
   const saved = expect(await teacher<{ session: Session }>(`/sessions/${plan.id}`), 200, "Reload after the rejected completion").session;
   assert.deepEqual(saved.completedActivityIds, []);
 });
+
+test("T-PLAN-006-ROOM: teaching continues with a stale source, and only a current source counts as reuse", options, async () => {
+  const [teacher] = await teachers();
+  const { student, session } = await fixture(teacher, false);
+  const dbUrl = new URL(process.env.DATABASE_URL ?? "");
+  assertLocal(dbUrl);
+  const prisma = new PrismaClient({ datasourceUrl: dbUrl.href });
+  const reuse = (id: string) => prisma.auditLog.count({ where: { sessionId: id, action: "activity.completed" } });
+  const load = async (id: string) => expect(await teacher<{ session: Session }>(`/sessions/${id}`), 200, "Read the plan").session;
+  const mark = async (id: string, route: "" | "/classroom", completedActivityIds: string[]) =>
+    teacher(`/sessions/${id}${route}`, "PATCH", { completedActivityIds }, { "If-Match-Version": String((await load(id)).version) });
+  try {
+    const claim = await approve(teacher, await submittedAssignment(teacher, session, student));
+    const current = expect(await next(teacher, student, [ref(claim)]), 201, "Plan taught before the source changes").session;
+    const stale = expect(await next(teacher, student, [ref(claim)]), 201, "Plan whose source changes").session;
+    const [currentActivity] = current.Activity_sessionId_items;
+    const [staleActivity] = stale.Activity_sessionId_items;
+
+    expect(await teacher(`/sessions/${current.id}/start`, "POST", {}), 200, "Teach the first plan");
+    expect(await mark(current.id, "/classroom", [currentActivity.id]), 200, "Mark a current activity in the room");
+    expect(await mark(current.id, "/classroom", []), 200, "Undo the mark");
+    expect(await mark(current.id, "", [currentActivity.id]), 200, "Mark it again");
+    assert.equal(await reuse(current.id), 1, "Repeated marks count one reuse");
+    expect(await teacher(`/sessions/${current.id}/end`, "POST", {}), 200, "End the first plan");
+
+    await changeEvidence(teacher, claim);
+    for (const route of ["", "/classroom"] as const)
+      assertConflict(await mark(stale.id, route, [staleActivity.id]), `Outside a live session, PATCH${route} requires the source to be handled`);
+    assert.deepEqual((await load(stale.id)).completedActivityIds, []);
+
+    expect(await teacher(`/sessions/${stale.id}/start`, "POST", {}), 200, "Teach the second plan");
+    const room = expect(await teacher<{ session: Session }>(`/room/state?sessionId=${stale.id}`), 200, "Read the room").session;
+    assert.equal(room.Activity_sessionId_items[0].isSourceStale, true, "The room can warn the tutor");
+    expect(await mark(stale.id, "/classroom", [staleActivity.id]), 200, "Teaching is not interrupted");
+    assert.deepEqual((await load(stale.id)).completedActivityIds, [staleActivity.id]);
+    assert.equal(await reuse(stale.id), 0, "A stale source is not counted as reuse");
+    expect(await teacher(`/sessions/${stale.id}/end`, "POST", {}), 200, "End the second plan");
+  } finally {
+    await prisma.$disconnect();
+  }
+});
+
+test("T-REV-007-SUPPORT: re-review keeps the recorded support level unless the tutor changes it", options, async () => {
+  const [teacher] = await teachers();
+  const { student, session } = await fixture(teacher, false);
+  type Reviewed = Assignment & { submission: Submission & { support: string } };
+  const review = async (id: string, support?: string) => {
+    const { submission, claimRevision } = await getAssignment(teacher, id);
+    assert.ok(submission);
+    const result = expect(await teacher<{ assignment: Reviewed; claim: Claim }>(`/assignments/${id}/review`, "POST", {
+      text: uid("Nhận định"), support, submissionVersion: submission.version, claimRevision: claimRevision ?? undefined,
+    }), 200, "Review the submission");
+    return { support: result.assignment.submission.support, claim: result.claim };
+  };
+  const { id } = await submittedAssignment(teacher, session, student);
+  const first = await review(id, "CoGoiY");
+  assert.equal(first.support, "CoGoiY");
+  await changeEvidence(teacher, first.claim);
+  const kept = await review(id);
+  assert.equal(kept.support, "CoGoiY");
+  await changeEvidence(teacher, kept.claim);
+  assert.equal((await review(id, "DocLap")).support, "DocLap");
+  const fresh = await submittedAssignment(teacher, session, student);
+  assert.equal((await review(fresh.id)).support, "ChuaRo", "A first review without a choice is recorded as unclear");
+});

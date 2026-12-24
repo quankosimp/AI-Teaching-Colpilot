@@ -346,6 +346,8 @@ button.lr-seat { cursor: pointer; }
 .lr-main.is-split { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr) 300px; }
 .lr-boardcard { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .lr-bhead { height: 48px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 10px 0 12px; border-bottom: 1px solid var(--lr-line); min-width: 0; }
+.lr-stale { flex: none; display: flex; align-items: center; gap: 8px; margin: 0 !important; padding: 8px 14px; border-bottom: 1px solid var(--lr-line); background: var(--lr-amber-bg); color: var(--lr-amber); font-size: 13px; }
+.lr-stale svg { flex: none; }
 .lr-pages { display: flex; gap: 4px; align-items: center; min-width: 0; overflow-x: auto; scrollbar-width: none; }
 .lr-pg { height: 30px; max-width: 220px; flex: none; padding: 0 10px; border-radius: 8px; border: 0; background: none; font-size: 12.5px; font-weight: 500; color: var(--lr-sub); display: inline-flex; align-items: center; gap: 6px; }
 button.lr-pg:hover { background: var(--lr-soft); }

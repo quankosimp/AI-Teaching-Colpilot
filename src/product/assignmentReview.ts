@@ -1,4 +1,9 @@
+import type { z } from "zod";
 import type { AssignmentWorkItem } from "../../contracts/api";
+import type { SupportLevel } from "../../contracts/domain";
+
+export type Support = z.infer<typeof SupportLevel>;
+export const supportLevels: Support[] = ["DocLap", "CoGoiY", "DuocHuongDan", "ChuaRo"];
 
 type AssignmentState = AssignmentWorkItem["state"];
 export type AssignmentStatus = Pick<AssignmentWorkItem, "state" | "reason">;
@@ -20,6 +25,7 @@ export type Assignment = AssignmentStatus & {
     fileName: string;
     mimeType: string;
     finalFeedback?: string | null;
+    support?: Support | null;
   } | null;
 };
 

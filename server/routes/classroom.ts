@@ -53,6 +53,7 @@ import {
   type TeacherActor,
 } from "../context.js";
 import { createOnce, lookupReplay } from "../idempotency.js";
+import { preparePatchedCompletions, staleActivityIds } from "../planSources.js";
 import {
   appendOutboxEvent,
   disconnectStudentSockets,
@@ -1564,6 +1565,10 @@ export function classroomRouter(config: AppConfig) {
         rest.materialPage = nextActivity?.materialStartPage ?? 0;
       }
       const changed = await db.$transaction(async (tx) => {
+        const recordCompletions = await preparePatchedCompletions(tx, {
+          actor: res.locals.actor, requestId: res.locals.requestId,
+          sessionId: session.id, completedActivityIds: parsed.data.completedActivityIds,
+        });
         const result = await tx.session.updateMany({
           where: {
             id: session.id,
@@ -1581,6 +1586,7 @@ export function classroomRouter(config: AppConfig) {
           },
         });
         if (!result.count) return false;
+        await recordCompletions();
         await appendOutboxEvent(tx, {
           sessionId: session.id,
           type: "activity.changed",
@@ -1713,9 +1719,16 @@ export function classroomRouter(config: AppConfig) {
             orderBy: { createdAt: "desc" },
           }),
         ]);
+        const stale = await staleActivityIds([session], actor.id);
         return res.json({
           role: "teacher",
-          session,
+          session: {
+            ...session,
+            Activity_sessionId_items: session.Activity_sessionId_items.map((activity) => ({
+              ...activity,
+              isSourceStale: stale.has(activity.id),
+            })),
+          },
           invites: invites.map(toInviteSummary),
           boards,
           attempts,

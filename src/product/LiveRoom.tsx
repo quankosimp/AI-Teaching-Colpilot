@@ -11,6 +11,7 @@ import { BoundedReconnectQueue } from "./reconnectQueue";
 import { useClassVideo, type ClassVideo, type VideoSeat } from "./media/useClassVideo";
 import type { VideoPlayer } from "@zoom/videosdk";
 import {
+  AlertTriangle,
   ArrowLeft,
   BookOpen,
   Camera,
@@ -164,6 +165,7 @@ type Room = {
       description: string;
       teacherNotes?: string | null;
       materialStartPage?: number;
+      isSourceStale?: boolean;
     }[];
     RoomMember_sessionId_items?: Member[];
   };
@@ -1643,6 +1645,14 @@ export function LiveRoom({
   const boardCard = s && (
     <section className="lr-card lr-boardcard" aria-label="Sân khấu lớp học">
       {pagesHead}
+      {isTeacher && s && activity?.isSourceStale && (
+        <p className="lr-stale" role="status">
+          <AlertTriangle size={16} aria-hidden="true" />
+          {s.completedActivityIds?.includes(activity.id)
+            ? "Nguồn của nội dung này đã thay đổi. Kiểm tra lại nhận định trước khi dùng cho buổi sau."
+            : "Nguồn của nội dung này đã thay đổi. Bạn vẫn dạy tiếp được, nhưng lần này sẽ không tính là dùng lại nhận định."}
+        </p>
+      )}
       {isTeacher && material && pqPage !== null && stage === "document" && (
         <PageQuestions
           key={`${material.id}:${pqPage}`}

@@ -26,8 +26,16 @@ import {
 } from "../context.js";
 import { createOnce } from "../idempotency.js";
 import { filterEligibleApprovedClaims } from "../eligibleClaims.js";
+import {
+  auditActivityCompletion,
+  hasCurrentPlanSources,
+  lockPlanSources,
+  planClaimRefs,
+  preparePatchedCompletions,
+  staleActivityIds,
+} from "../planSources.js";
 import { appendOutboxEvent, triggerOutboxPublish } from "../realtime.js";
-import { ClaimRef, Tools } from "../../contracts/domain.js";
+import { Tools } from "../../contracts/domain.js";
 import type { Request, Response } from "express";
 
 async function ownedStudent(id: string, actor: TeacherActor, res: Response) {
@@ -64,81 +72,21 @@ const safeId = z.uuid();
 type SessionDetails = Prisma.SessionGetPayload<{
   include: { Activity_sessionId_items: true; RoomMember_sessionId_items: true };
 }>;
-type PlanClaimRef = z.infer<typeof ClaimRef>;
-type PlanClaim = { id: string; studentId: string; revision: number; evidenceIds: string[] };
-const planClaimRefs = z.array(ClaimRef.extend({ claimId: safeId }));
 const sessionDetails = {
   Activity_sessionId_items: { orderBy: { order: "asc" } },
   RoomMember_sessionId_items: true,
 } as const;
 
-function hasCurrentPlanSources(
-  refs: PlanClaimRef[],
-  evidenceIds: string[],
-  eligibleClaims: PlanClaim[],
-  studentIds: readonly string[],
-) {
-  const selected = refs.flatMap((ref) => eligibleClaims.filter(
-    (claim) => claim.id === ref.claimId && claim.revision === ref.revision &&
-      studentIds.includes(claim.studentId) &&
-      claim.evidenceIds.some((id) => evidenceIds.includes(id)),
-  ));
-  return selected.length === refs.length && evidenceIds.every(
-    (id) => selected.some((claim) => claim.evidenceIds.includes(id)),
-  );
-}
-
-async function lockPlanSources(
-  tx: Prisma.TransactionClient,
-  refs: PlanClaimRef[],
-  actor: TeacherActor,
-  targetSessionId?: string,
-) {
-  const where = {
-    id: { in: refs.map((ref) => ref.claimId) },
-    sessionIdRef: {
-      teacherId: actor.id,
-      teacherIdRef: { workspaceId: actor.workspaceId },
-    },
-  };
-  const sources = refs.length ? await tx.claim.findMany({
-    where,
-    select: { sessionId: true },
-  }) : [];
-  const ids = new Set(sources.map((claim) => claim.sessionId));
-  if (targetSessionId) ids.add(targetSessionId);
-  for (const id of [...ids].sort()) await lockSession(tx, id);
-  return refs.length ? tx.claim.findMany({ where }) : [];
-}
-
 async function markStale(sessions: SessionDetails[], teacherId: string) {
-  const activities = sessions.flatMap(
-    (session) => session.Activity_sessionId_items,
-  );
-  const claimIds = activities.flatMap((activity) => {
-    const result = planClaimRefs.safeParse(activity.sourceClaimRefs);
-    return result.success ? result.data.map((ref) => ref.claimId) : [];
-  });
-  const evidenceIds = activities.flatMap((activity) =>
-    activity.sourceEvidenceIds.filter((id) => safeId.safeParse(id).success),
-  );
   const studentIds = [...new Set(sessions.flatMap((session) =>
     session.RoomMember_sessionId_items.map((item) => item.studentId)))];
-  const [claims, evidence, students] = await Promise.all([
-    db.claim.findMany({
-      where: { id: { in: claimIds }, sessionIdRef: { teacherId } },
-      select: { id: true, status: true, revision: true, studentId: true, sessionId: true, evidenceIds: true },
-    }),
-    db.evidence.findMany({
-      where: { id: { in: evidenceIds }, sessionIdRef: { teacherId } },
-      select: { id: true, status: true },
-    }),
+  const [stale, students] = await Promise.all([
+    staleActivityIds(sessions, teacherId),
     db.student.findMany({
       where: { teacherId, id: { in: studentIds } },
       select: { id: true, aiConsentAt: true, aiConsentRevokedAt: true },
     }),
   ]);
-  const eligible = await filterEligibleApprovedClaims(claims, teacherId);
   const consent = new Map(students.map((student) => [student.id, aiConsentState(student)]));
   return sessions.map((session) => ({
     ...session,
@@ -146,26 +94,10 @@ async function markStale(sessions: SessionDetails[], teacherId: string) {
       ...member,
       aiConsent: consent.get(member.studentId) ?? "unset",
     })),
-    Activity_sessionId_items: session.Activity_sessionId_items.map(
-      (activity) => {
-        const refs = planClaimRefs.safeParse(activity.sourceClaimRefs);
-        return {
-          ...activity,
-          isSourceStale:
-            !refs.success ||
-            activity.sourceEvidenceIds.some(
-              (id) =>
-                !evidence.some(
-                  (item) => item.id === id && item.status === "active",
-                ),
-            ) ||
-            (refs.data.length > 0 && !hasCurrentPlanSources(
-              refs.data, activity.sourceEvidenceIds, eligible,
-              session.RoomMember_sessionId_items.map((member) => member.studentId),
-            )),
-        };
-      },
-    ),
+    Activity_sessionId_items: session.Activity_sessionId_items.map((activity) => ({
+      ...activity,
+      isSourceStale: stale.has(activity.id),
+    })),
   }));
 }
 
@@ -777,6 +709,10 @@ export function teacherRouter(config: AppConfig) {
         ...restPatch
       } = patch.data;
       const changed = await db.$transaction(async (tx) => {
+        const recordCompletions = await preparePatchedCompletions(tx, {
+          actor: res.locals.actor, requestId: res.locals.requestId,
+          sessionId: session.id, completedActivityIds: patch.data.completedActivityIds,
+        });
         const result = await tx.session.updateMany({
           where: {
             id: session.id,
@@ -794,6 +730,7 @@ export function teacherRouter(config: AppConfig) {
           },
         });
         if (result.count) {
+          await recordCompletions();
           await tx.auditLog.create({
             data: {
               workspaceId: res.locals.actor.workspaceId,
@@ -1172,21 +1109,10 @@ export function teacherRouter(config: AppConfig) {
           where: { id },
           data: { completedActivityIds: { push: activityId }, version: { increment: 1 } },
         });
-        const completionAudit = {
-          workspaceId: actor.workspaceId,
-          action: "activity.completed",
-          targetType: "activity",
-          targetId: activityId,
-          sessionId: id,
-        };
-        if (!await tx.auditLog.findFirst({ where: completionAudit, select: { id: true } }))
-          await tx.auditLog.create({
-            data: {
-              ...completionAudit,
-              actorId: actor.id, actorRole: "teacher", requestId: res.locals.requestId,
-              metadata: { studentId: current.primaryStudentId, claimRefs: refs.data },
-            },
-          });
+        await auditActivityCompletion(tx, {
+          actor, requestId: res.locals.requestId, sessionId: id,
+          studentId: current.primaryStudentId, activityId, refs: refs.data,
+        });
         return id;
       });
       if (!result) return;

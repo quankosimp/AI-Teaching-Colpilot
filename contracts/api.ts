@@ -73,7 +73,8 @@ export const ActivityInput = z.strictObject({
 });
 export const AssignmentReviewInput = z.strictObject({
   text: z.string().trim().min(1).max(4000),
-  support: SupportLevel.default("ChuaRo"),
+  // Omitted: keep the level already recorded on the submission.
+  support: SupportLevel.optional(),
   submissionVersion: z.number().int().positive(),
   claimRevision: z.number().int().positive().optional(),
 });
