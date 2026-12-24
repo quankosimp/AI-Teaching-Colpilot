@@ -12,6 +12,7 @@ export type AppConfig = {
   googleClientId?: string;
   googleClientSecret?: string;
   googleRedirectUri?: string;
+  googlePilotAllowedEmails?: ReadonlySet<string>;
 };
 export function loadConfig(): AppConfig {
   const mode = process.env.APP_MODE;
@@ -50,14 +51,23 @@ export function loadConfig(): AppConfig {
     url.protocol !== "https:"
   )
     throw new Error("APP_ORIGIN must use HTTPS");
+  const googlePilotAllowlist = process.env.GOOGLE_PILOT_ALLOWED_EMAILS?.trim();
   return {
     mode,
     origin: url.origin,
     allowedOrigins,
     jwtSecret: new TextEncoder().encode(secret),
-    googleClientId: process.env.GOOGLE_CLIENT_ID,
-    googleClientSecret: process.env.GOOGLE_CLIENT_SECRET,
-    googleRedirectUri: process.env.GOOGLE_REDIRECT_URI,
+    googleClientId: process.env.GOOGLE_CLIENT_ID?.trim(),
+    googleClientSecret: process.env.GOOGLE_CLIENT_SECRET?.trim(),
+    googleRedirectUri: process.env.GOOGLE_REDIRECT_URI?.trim(),
+    googlePilotAllowedEmails: googlePilotAllowlist
+      ? new Set(
+          googlePilotAllowlist
+            .split(",")
+            .map((email) => email.trim().toLowerCase())
+            .filter(Boolean),
+        )
+      : undefined,
   };
 }
 export type TeacherActor = {

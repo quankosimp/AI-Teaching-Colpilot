@@ -1,0 +1,85 @@
+name: teaching-copilot-staging
+
+services:
+  postgres:
+    image: postgres:15-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: copilot
+      POSTGRES_DB: copilot
+      POSTGRES_PASSWORD: ${STAGING_POSTGRES_PASSWORD:?set STAGING_POSTGRES_PASSWORD}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: [CMD, pg_isready, -U, copilot, -d, copilot]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  api:
+    image: teaching-copilot-staging-api:${STAGING_SHA:?set STAGING_SHA}
+    build:
+      context: .
+      target: api
+      labels:
+        org.opencontainers.image.revision: ${STAGING_SHA:?set STAGING_SHA}
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      APP_MODE: staging
+      NODE_ENV: production
+      BIND_HOST: 0.0.0.0
+      PORT: 3100
+      APP_ORIGIN: https://${STAGING_HOST:?set STAGING_HOST}
+      DATABASE_URL: postgresql://copilot:${STAGING_POSTGRES_PASSWORD:?set STAGING_POSTGRES_PASSWORD}@postgres:5432/copilot
+      JWT_SECRET: ${STAGING_JWT_SECRET:?set STAGING_JWT_SECRET}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:?set GOOGLE_CLIENT_ID}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:?set GOOGLE_CLIENT_SECRET}
+      GOOGLE_REDIRECT_URI: https://${STAGING_HOST:?set STAGING_HOST}/
+      GOOGLE_PILOT_ALLOWED_EMAILS: ${GOOGLE_PILOT_ALLOWED_EMAILS:?set GOOGLE_PILOT_ALLOWED_EMAILS}
+      MINIO_ENDPOINT: ${STAGING_S3_HOST:?set STAGING_S3_HOST}
+      MINIO_PORT: ${STAGING_S3_PORT:-443}
+      MINIO_PUBLIC_ENDPOINT: ${STAGING_S3_PUBLIC_HOST:-}
+      MINIO_PUBLIC_PORT: ${STAGING_S3_PUBLIC_PORT:-${STAGING_S3_PORT:-443}}
+      MINIO_REGION: ${STAGING_S3_REGION:-us-east-1}
+      MINIO_USE_SSL: 'true'
+      MINIO_PUBLIC_USE_SSL: 'true'
+      MINIO_ACCESS_KEY: ${STAGING_S3_ACCESS_KEY:?set STAGING_S3_ACCESS_KEY}
+      MINIO_SECRET_KEY: ${STAGING_S3_SECRET_KEY:?set STAGING_S3_SECRET_KEY}
+      MINIO_BUCKET: ${STAGING_S3_BUCKET:?set STAGING_S3_BUCKET}
+      AUTO_MIGRATE: 'true'
+      AUTO_SEED: 'false'
+      ENABLE_AI: 'false'
+      ENABLE_STUDENT_DATA_EXPORT: 'false'
+    healthcheck:
+      test: [CMD, curl, --fail, --silent, --max-time, '5', 'http://127.0.0.1:3100/api/v1/health']
+      interval: 5s
+      timeout: 6s
+      retries: 12
+      start_period: 45s
+
+  gateway:
+    image: teaching-copilot-staging-gateway:${STAGING_SHA:?set STAGING_SHA}
+    build:
+      context: .
+      target: gateway
+      labels:
+        org.opencontainers.image.revision: ${STAGING_SHA:?set STAGING_SHA}
+    restart: unless-stopped
+    environment:
+      STAGING_HOST: ${STAGING_HOST:?set STAGING_HOST}
+    ports:
+      - '80:80'
+      - '443:443'
+    volumes:
+      - ./deploy/caddy/Caddyfile.staging:/etc/caddy/Caddyfile:ro
+      - ./deploy/caddy/staging-site.caddy:/etc/caddy/staging-site.caddy:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  postgres_data:
+  caddy_data:
+  caddy_config:

@@ -1,0 +1,25 @@
+.pilot-sign-in {
+  display: grid;
+  min-height: 100svh;
+  place-items: center;
+  padding: 24px;
+  background: var(--ui-bg, #f5f3fb);
+  color: var(--ui-ink);
+}
+
+.pilot-sign-in__card {
+  display: grid;
+  gap: 16px;
+  width: min(100%, 460px);
+  padding: clamp(24px, 5vw, 40px);
+  border: 1px solid var(--ui-line);
+  border-radius: 24px;
+  background: var(--ui-surface);
+}
+
+.pilot-sign-in__card :is(h1, p) { margin: 0; }
+.pilot-sign-in__card h1 { font-size: clamp(24px, 4vw, 32px); line-height: 1.2; }
+.pilot-sign-in__card p { color: var(--ui-subtle); }
+.pilot-sign-in__card p.pilot-sign-in__brand { color: var(--ui-ink); font-weight: 700; }
+.pilot-sign-in__card .button { justify-content: space-between; min-height: 44px; }
+.pilot-sign-in__card small { display: block; }

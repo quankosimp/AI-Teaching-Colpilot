@@ -1,0 +1,61 @@
+# Local TLS rehearsal only. Public staging uses compose.staging.yml by itself.
+services:
+  minio:
+    # Original RELEASE.2025-04-22T22-12-26Z image digest, from the CI mirror.
+    image: &local-minio-image docker.io/l33tlamer/minio-backup@sha256:a1ea29fa28355559ef137d71fc570e508a214ec84ff8083e39bc5428980b015e
+    restart: unless-stopped
+    command: server /data
+    environment:
+      MINIO_ROOT_USER: ${STAGING_S3_ACCESS_KEY:?set STAGING_S3_ACCESS_KEY}
+      MINIO_ROOT_PASSWORD: ${STAGING_S3_SECRET_KEY:?set STAGING_S3_SECRET_KEY}
+      MINIO_API_CORS_ALLOW_ORIGIN: https://localhost:${STAGING_LOCAL_PORT:?set STAGING_LOCAL_PORT}
+    volumes:
+      - minio_data:/data
+    healthcheck:
+      test: [CMD, curl, --fail, --silent, 'http://127.0.0.1:9000/minio/health/live']
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  minio-init:
+    image: *local-minio-image
+    entrypoint: ['/bin/sh', '/usr/local/bin/init-minio.sh']
+    environment:
+      MINIO_ROOT_USER: ${STAGING_S3_ACCESS_KEY:?set STAGING_S3_ACCESS_KEY}
+      MINIO_ROOT_PASSWORD: ${STAGING_S3_SECRET_KEY:?set STAGING_S3_SECRET_KEY}
+      MINIO_BUCKET: ${STAGING_S3_BUCKET:?set STAGING_S3_BUCKET}
+    volumes:
+      - ./deploy/scripts/init-minio.sh:/usr/local/bin/init-minio.sh:ro
+    depends_on:
+      minio:
+        condition: service_healthy
+
+  api:
+    depends_on:
+      minio-init:
+        condition: service_completed_successfully
+    environment:
+      APP_ORIGIN: https://localhost:${STAGING_LOCAL_PORT:?set STAGING_LOCAL_PORT}
+      GOOGLE_REDIRECT_URI: https://localhost:${STAGING_LOCAL_PORT:?set STAGING_LOCAL_PORT}/
+      MINIO_ENDPOINT: objects.staging.test
+      MINIO_PORT: '443'
+      MINIO_PUBLIC_ENDPOINT: 127.0.0.1
+      MINIO_PUBLIC_PORT: ${STAGING_LOCAL_PORT:?set STAGING_LOCAL_PORT}
+      NODE_EXTRA_CA_CERTS: /tls/ca.pem
+    volumes:
+      - ${STAGING_TLS_DIR:?set STAGING_TLS_DIR}/ca.pem:/tls/ca.pem:ro
+
+  gateway:
+    ports: !override
+      - '127.0.0.1:${STAGING_LOCAL_PORT:?set STAGING_LOCAL_PORT}:443'
+    volumes:
+      - ./deploy/caddy/Caddyfile.staging.local:/etc/caddy/Caddyfile:ro
+      - ${STAGING_TLS_DIR:?set STAGING_TLS_DIR}/leaf.pem:/tls/leaf.pem:ro
+      - ${STAGING_TLS_DIR:?set STAGING_TLS_DIR}/leaf-key.pem:/tls/leaf-key.pem:ro
+    networks:
+      default:
+        aliases:
+          - objects.staging.test
+
+volumes:
+  minio_data:

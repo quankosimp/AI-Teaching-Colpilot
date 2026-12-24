@@ -33,10 +33,18 @@ async function capture(page, name) {
 
 async function run() {
   assert.ok(process.env.BROWSER_BASE_URL, "Set BROWSER_BASE_URL to a disposable local stack");
-  const { origin, hostname } = new URL(process.env.BROWSER_BASE_URL);
+  const { origin, hostname, protocol } = new URL(process.env.BROWSER_BASE_URL);
   assert.ok(["127.0.0.1", "localhost", "[::1]"].includes(hostname), "Use a disposable loopback stack");
   const baseline = process.env.SPRINT2_BROWSER_BASELINE === "1";
-  const browser = await chromium.launch({ executablePath: process.env.BROWSER_CHROMIUM_EXECUTABLE || undefined });
+  const localTlsPin = process.env.BROWSER_LOCAL_TLS_SPKI;
+  if (localTlsPin) {
+    assert.equal(protocol, "https:", "A local TLS pin requires HTTPS");
+    assert.match(localTlsPin, /^[A-Za-z0-9+/]{43}=$/);
+  }
+  const browser = await chromium.launch({
+    executablePath: process.env.BROWSER_CHROMIUM_EXECUTABLE || undefined,
+    args: localTlsPin ? [`--ignore-certificate-errors-spki-list=${localTlsPin}`] : [],
+  });
   try {
     const image = await sampleWorksheet(browser);
     const teacherContext = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: "light" });

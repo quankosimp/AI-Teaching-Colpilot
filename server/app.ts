@@ -13,6 +13,7 @@ import { classesRouter } from "./routes/classes.js";
 import { classRoomsRouter } from "./routes/classRooms.js";
 import { materialsRouter, storage } from "./routes/materials.js";
 import { reviewRouter } from "./routes/review.js";
+import { studentDataRouter } from "./routes/studentData.js";
 import { teacherRouter } from "./routes/teacher.js";
 
 export function createApp(config?: AppConfig) {
@@ -70,6 +71,7 @@ export function createApp(config?: AppConfig) {
     });
     app.use("/api/v1/auth", authRouter(config));
     app.use("/api/v1", assignmentIntakeRouter(config));
+    app.use("/api/v1", studentDataRouter(config));
     app.use("/api/v1", classroomRouter(config));
     app.use("/api/v1", classesRouter(config));
     app.use("/api/v1", classRoomsRouter(config));

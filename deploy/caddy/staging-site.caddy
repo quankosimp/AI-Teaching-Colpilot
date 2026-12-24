@@ -1,0 +1,29 @@
+root * /srv
+encode zstd gzip
+log {
+    format filter {
+        wrap json
+        fields {
+            request delete
+            resp_headers delete
+            user_id delete
+        }
+    }
+}
+log_append request_id {http.response.header.X-Request-Id}
+header {
+    Strict-Transport-Security "max-age=86400"
+    X-Content-Type-Options "nosniff"
+    X-Frame-Options "DENY"
+    Referrer-Policy "no-referrer"
+}
+
+@backend path /api/* /health/* /socket.io/*
+handle @backend {
+    reverse_proxy api:3100
+}
+
+handle {
+    try_files {path} {path}/ /index.html
+    file_server
+}

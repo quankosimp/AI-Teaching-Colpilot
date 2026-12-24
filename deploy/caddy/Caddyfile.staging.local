@@ -1,0 +1,17 @@
+{
+    auto_https disable_redirects
+    default_sni localhost
+    log {
+        exclude http.log.error
+    }
+}
+
+https://localhost {
+    tls /tls/leaf.pem /tls/leaf-key.pem
+    import /etc/caddy/staging-site.caddy
+}
+
+https://127.0.0.1, https://objects.staging.test {
+    tls /tls/leaf.pem /tls/leaf-key.pem
+    reverse_proxy minio:9000
+}

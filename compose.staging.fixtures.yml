@@ -1,0 +1,15 @@
+# Use only as a third compose file after compose.staging.local.yml.
+services:
+  gateway:
+    ports: !override
+      - '127.0.0.1:${STAGING_LOCAL_PORT:?set STAGING_LOCAL_PORT}:443'
+
+  api:
+    environment:
+      APP_MODE: test
+      NODE_ENV: development
+      GOOGLE_CLIENT_ID: ''
+      GOOGLE_CLIENT_SECRET: ''
+      GOOGLE_REDIRECT_URI: ''
+      GOOGLE_PILOT_ALLOWED_EMAILS: ''
+      ENABLE_STUDENT_DATA_EXPORT: 'true'

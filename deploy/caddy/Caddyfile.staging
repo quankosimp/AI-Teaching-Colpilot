@@ -1,0 +1,9 @@
+{
+    log {
+        exclude http.log.error
+    }
+}
+
+https://{$STAGING_HOST} {
+    import /etc/caddy/staging-site.caddy
+}

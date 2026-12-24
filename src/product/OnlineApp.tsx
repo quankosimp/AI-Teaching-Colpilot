@@ -47,6 +47,7 @@ import { MaterialViewer } from "./MaterialViewer";
 import "./product.css";
 import "./classroom.css";
 import "./refinement.css";
+import "./pilot-sign-in.css";
 
 type Student = {
   id: string;
@@ -70,6 +71,7 @@ function profileConsent(student: Student): AiConsentState {
   return student.aiConsentAt ? "granted" : "unset";
 }
 type Teacher = { id: string; name: string; email: string };
+type AuthCapabilities = { pilot: boolean; demoAvailable: boolean };
 type Page =
   | "dashboard"
   | "classes"
@@ -120,12 +122,29 @@ const body = (value: unknown) => JSON.stringify(value);
 let oauthBootstrap: Promise<void> | null = null;
 function initializeOAuth() {
   if (oauthBootstrap) return oauthBootstrap;
-  const params = new URLSearchParams(location.search);
-  const code = params.get("code"),
-    state = params.get("state");
-  if (!code || !state) return Promise.resolve();
-  historyReplace();
-  oauthBootstrap = googleCallback(code, state);
+  const url = new URL(location.href);
+  const { searchParams } = url;
+  const code = searchParams.get("code");
+  const state = searchParams.get("state");
+  const oauthError = searchParams.get("error");
+  if (!searchParams.has("code") && !searchParams.has("state") && !searchParams.has("error"))
+    return Promise.resolve();
+
+  for (const key of ["code", "state", "error", "error_description", "error_uri", "scope", "authuser", "prompt", "hd", "iss"])
+    searchParams.delete(key);
+  window.history.replaceState(window.history.state, "", url);
+  if (code && state && oauthError === null) {
+    oauthBootstrap = googleCallback(code, state);
+  } else {
+    oauthBootstrap = Promise.reject(new ApiError(400, {
+      ok: false,
+      code: "VALIDATION_ERROR",
+      message: oauthError === "access_denied"
+        ? "Bạn đã dừng đăng nhập bằng Google. Bạn có thể thử lại với tài khoản đã được mời."
+        : "Không thể hoàn tất đăng nhập bằng Google. Vui lòng thử lại.",
+      requestId: "unknown",
+    }));
+  }
   return oauthBootstrap;
 }
 
@@ -134,6 +153,7 @@ export default function OnlineApp() {
   const [teacher, setTeacher] = useState<Teacher | null>(null);
   const [state, setState] = useState<AsyncState>("loading");
   const [feedback, setFeedback] = useState<Feedback | null>(null);
+  const [authCapabilities, setAuthCapabilities] = useState<AuthCapabilities | null>(null);
   const [busy, setBusy] = useState(false);
   const [page, setPage] = useState<Page>("dashboard");
   const [students, setStudents] = useState<Student[]>([]);
@@ -354,16 +374,18 @@ export default function OnlineApp() {
   useEffect(() => {
     let active = true;
     const start = async () => {
-      try {
-        await initializeOAuth();
-      } catch (e) {
-        if (active) {
-          setFeedback(message(e));
-          setState("ready");
-        }
+      const [caps, oauth] = await Promise.allSettled([
+        api<AuthCapabilities>("/auth/capabilities", {}, false),
+        initializeOAuth(),
+      ]);
+      if (!active) return;
+      if (caps.status === "fulfilled") setAuthCapabilities(caps.value);
+      if (oauth.status === "rejected") {
+        setFeedback(message(oauth.reason));
+        setState("ready");
         return;
       }
-      if (active) await reload();
+      await reload();
     };
     void start();
     return () => {
@@ -664,6 +686,44 @@ export default function OnlineApp() {
       </pre>
     </Modal>
   );
+  const openWorkspace = () => {
+    setShowLandingPreview(false);
+    setClassOpen("");
+    setReturnClass(null);
+    setRoomSession("");
+    setPage("dashboard");
+    window.scrollTo({ top: 0, behavior: "instant" as ScrollBehavior });
+  };
+  const startGoogleSignIn = () => void run(async () => {
+    try {
+      const result = await api<{ url: string }>("/auth/google/start");
+      location.assign(result.url);
+    } catch (e) {
+      if (!authCapabilities?.demoAvailable || !(e instanceof ApiError) ||
+        e.failure.code !== "AUTH_UNAVAILABLE") throw e;
+      if (!teacher) await signIn("teacher-a");
+      openWorkspace();
+      await reload();
+    }
+  });
+  if (!teacher && authCapabilities?.pilot)
+    return (
+      <main className="pilot-sign-in" data-theme={theme ? "dark" : "light"}>
+        <section className="pilot-sign-in__card" aria-labelledby="pilot-sign-in-title">
+          <p className="pilot-sign-in__brand">AI Teaching Copilot</p>
+          <h1 id="pilot-sign-in-title">Đăng nhập pilot gia sư 1:1</h1>
+          <p>Dùng tài khoản Google đã được mời. Học sinh mở link bài do gia sư gửi trên điện thoại.</p>
+          {feedback && <div className="presentation-notice presentation-error" role="alert">
+            <span>{feedback.message}{feedback.requestId !== "unknown" && feedback.requestId !== "offline"
+              ? <small>Mã yêu cầu {feedback.requestId}</small> : null}</span>
+          </div>}
+          <button type="button" className="button primary" disabled={busy || state === "loading"} onClick={startGoogleSignIn}>
+            {busy ? "Đang mở Google…" : "Đăng nhập bằng Google"}
+            <ArrowRight size={18} aria-hidden="true" />
+          </button>
+        </section>
+      </main>
+    );
   if (!teacher || showLandingPreview)
     return (
       <LandingPage
@@ -673,53 +733,16 @@ export default function OnlineApp() {
         feedback={feedback}
         isPreviewMode={!!teacher && showLandingPreview}
         onToggleTheme={toggleTheme}
-        onGoogleSignIn={() =>
-          void run(async () => {
-            try {
-              const result = await api<{ url: string }>("/auth/google/start");
-              location.assign(result.url);
-            } catch (e) {
-              if (
-                e instanceof ApiError &&
-                e.failure.code === "AUTH_UNAVAILABLE"
-              ) {
-                if (!teacher) {
-                  await signIn("teacher-a");
-                }
-                setShowLandingPreview(false);
-                setClassOpen("");
-                setReturnClass(null);
-                setRoomSession("");
-                setPage("dashboard");
-                await reload();
-                window.scrollTo({ top: 0, behavior: "instant" as ScrollBehavior });
-                return;
-              }
-              throw e;
-            }
-          })
-        }
+        onGoogleSignIn={startGoogleSignIn}
         onDemoSignIn={(account) =>
           void run(async () => {
             await signIn(account);
-            setShowLandingPreview(false);
-            setClassOpen("");
-            setReturnClass(null);
-            setRoomSession("");
-            setPage("dashboard");
+            openWorkspace();
             await reload();
-            window.scrollTo({ top: 0, behavior: "instant" as ScrollBehavior });
           })
         }
         onRetry={() => void reload()}
-        onBackToWorkspace={() => {
-          setShowLandingPreview(false);
-          setClassOpen("");
-          setReturnClass(null);
-          setRoomSession("");
-          setPage("dashboard");
-          window.scrollTo({ top: 0, behavior: "instant" as ScrollBehavior });
-        }}
+        onBackToWorkspace={openWorkspace}
       />
     );
   return (
@@ -733,7 +756,7 @@ export default function OnlineApp() {
       onNavigate={navigate}
       onSignOut={logout}
       room={workspace && !!roomSession}
-      actions={
+      actions={!authCapabilities?.pilot && (
         <button
           type="button"
           className="button ghost"
@@ -743,7 +766,7 @@ export default function OnlineApp() {
           <Sparkles size={15} />
           Giới thiệu sản phẩm
         </button>
-      }
+      )}
     >
       <FormFeedback saving={busy} error={feedback} />
       {state === "error" ? (
@@ -2094,8 +2117,4 @@ function StudentNextLesson({ student, sessions, students, onOpen }: {
     </div>
     {next && <button type="button" className="button primary" onClick={onOpen}>Mở buổi</button>}
   </section>;
-}
-
-function historyReplace() {
-  window.history.replaceState({}, "", location.pathname + location.hash);
 }
