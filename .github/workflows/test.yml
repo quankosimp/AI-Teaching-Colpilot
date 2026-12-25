@@ -67,6 +67,8 @@ jobs:
           export RUN_G1_INTEGRATION=1 RUN_G2_INTEGRATION=1
           export RUN_CLASSES_INTEGRATION=1 RUN_LESSON_INTEGRATION=1
           export RUN_ASSIGNMENT_ACCEPTANCE=1
+          export RUN_STUDENT_DATA_DRILL=1
+          export DATA_DRILL_POSTGRES_CONTAINER=copilot-ci-postgres-1
 
           stage='Start PostgreSQL and MinIO'
           if ! docker compose -p copilot-ci -f compose.local.yml up -d --wait > "$RUNNER_TEMP/copilot-services.log" 2>&1; then
@@ -108,6 +110,9 @@ jobs:
           stage='Run Sprint 2 Chromium with AI disabled'
           NODE_PATH="$RUNNER_TEMP/copilot-browser/node_modules" BROWSER_BASE_URL="$QA_BASE_URL" \
             node tests/browser/product/sprint2-two-sessions.cjs
+          stage='Run Sprint 3 Chromium pilot sign-in'
+          NODE_PATH="$RUNNER_TEMP/copilot-browser/node_modules" BROWSER_BASE_URL="$QA_BASE_URL" \
+            node tests/browser/product/sprint3-pilot-signin.cjs
 
       - name: Build Frontend Production Bundle
         run: pnpm run build

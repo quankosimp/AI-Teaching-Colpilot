@@ -9,7 +9,9 @@
 | **Staging local có ranh giới production** | HTTPS chứng chỉ local, APP_MODE=staging, danh sách email mời, private S3 qua TLS. Kiểm khởi động, đích redirect và từ chối đăng nhập demo. Dùng cấu hình OAuth tổng hợp để kiểm ranh giới. |
 | **Staging local với dữ liệu mẫu** | Cùng mô hình Caddy, PostgreSQL và MinIO, cổng loopback cùng volume riêng. APP_MODE=test, xác thực fixture, AI tắt. Dùng để chạy trình duyệt hai buổi và kiểm API với dữ liệu tổng hợp. |
 
-Ứng viên đang chạy ở local là `0ed2dcb` trên nhánh `codex/sprint-3-local`. Ứng viên mang các bản sửa Sprint 2 đã qua lượt kiểm local thứ hai về nguồn cũ khi hoàn thành hoạt động và mức hỗ trợ trong màn duyệt. [Bàn giao Sprint 2](sprint-2-delivery.md)
+Ứng viên dùng để ghi bằng chứng staging local là `0ed2dcb` trên nhánh `codex/sprint-3-local`. Ứng viên mang các bản sửa Sprint 2 đã qua lượt kiểm local thứ hai về nguồn cũ khi hoàn thành hoạt động và mức hỗ trợ trong màn duyệt. [Bàn giao Sprint 2](sprint-2-delivery.md)
+
+CI chạy kịch bản hai buổi với AI tắt, ba ca OAuth dùng phản hồi giả lập, kiểm giao diện đăng nhập pilot và diễn tập xuất/xóa trên PostgreSQL và MinIO dùng riêng cho lượt kiểm. Script nghiệm thu Sprint 2 cũ được giữ ở nhánh nguồn do script tạm đổi tên cơ sở dữ liệu `copilot_test` hiện có.
 
 ## Bằng chứng staging local
 
